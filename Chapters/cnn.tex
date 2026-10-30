@@ -1,0 +1,498 @@
+\chapter{Convolutional Neural Networks}
+
+\section{From Fully Connected Layers to Convolutions}
+
+To understand CNNs, we first look at why standard Multilayer Perceptrons (MLPs) fail for images and how we can mathematically "constrain" an MLP to become a Convolution.
+
+\subsection{Constraining the MLP}
+Consider an MLP that takes a 2D image $\mathbf{X}$ as input and produces a 2D hidden representation $\mathbf{H}$. In a standard MLP, every output pixel $H_{i,j}$ could depend on every input pixel $X_{k,l}$.
+This requires a 4th-order weight tensor $\mathsf{W}$. The fully connected operation is:
+\begin{equation}
+    [\mathbf{H}]_{i,j} = [\mathbf{U}]_{i,j} + \sum_{k} \sum_{l} [\mathsf{W}]_{i,j,k,l} [\mathbf{X}]_{k,l}
+\end{equation}
+By re-indexing the input relative to the output position (setting $k = i+a$ and $l = j+b$), we can rewrite this as:
+\begin{equation}
+    [\mathbf{H}]_{i,j} = [\mathbf{U}]_{i,j} + \sum_{a} \sum_{b} [\mathsf{V}]_{i,j,a,b} [\mathbf{X}]_{i+a, j+b}
+\end{equation}
+Here, $\mathsf{V}$ represents the weights indexed by offsets $(a,b)$.
+For a 1-megapixel image ($1000 \times 1000$), this fully connected layer would require $10^{12}$ parameters (1 trillion), which is impossible to compute or store.
+
+\subsubsection{1. Translation Invariance (Weight Sharing)}
+We assume that a pattern (like a "Waldo") should be recognized regardless of where it appears in the image. This means the weights $\mathsf{V}$ should not depend on the absolute position $(i,j)$, but only on the relative offset $(a,b)$.
+\[
+[\mathsf{V}]_{i,j,a,b} \rightarrow [\mathbf{V}]_{a,b}
+\]
+The equation simplifies to:
+\begin{equation}
+    [\mathbf{H}]_{i,j} = u + \sum_{a} \sum_{b} [\mathbf{V}]_{a,b} [\mathbf{X}]_{i+a, j+b}
+\end{equation}
+This is a \textbf{Convolution} (technically Cross-Correlation). The parameters drop from $10^{12}$ to $\approx 4 \times 10^6$.
+
+\subsubsection{2. Locality}
+We assume that relevant features are local. We should not look at pixels far away from $(i,j)$ to determine the value at $(i,j)$.
+We set $[\mathbf{V}]_{a,b} = 0$ for any offset greater than a limit $\Delta$.
+\begin{equation}
+    [\mathbf{H}]_{i,j} = u + \sum_{a=-\Delta}^{\Delta} \sum_{b=-\Delta}^{\Delta} [\mathbf{V}]_{a,b} [\mathbf{X}]_{i+a, j+b}
+\end{equation}
+This further reduces parameters to just $4\Delta^2$ (e.g., $9$ for a $3 \times 3$ kernel). This is a \textbf{Convolutional Layer}.
+
+\section{Convolutions vs. Cross-Correlation}
+Mathematically, a strict \textbf{convolution} involves "flipping" the kernel before sliding it over the input:
+\[ (f * g)(i) = \sum_a f(a) g(i-a) \]
+However, deep learning frameworks implement \textbf{Cross-Correlation} (sliding without flipping):
+\[ (f * g)(i) = \sum_a f(a) g(i+a) \]
+Since the weights are learned from scratch, this distinction is purely cosmetic. If the math required a flipped kernel, the network would simply learn the "flipped" version of the weights. Therefore, we conventionally call this operation "convolution" in DL.
+
+\section{Convolutions for Images}
+
+\subsection{The Cross-Correlation Operation}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/correlation.svg}
+    \caption{The 2D Convolution Operation. The shaded portion is the first output element as well as the input and kernel tensor elements used for the computation.}
+    \label{fig:conv_op}
+\end{figure}
+
+Although strictly called "cross-correlation" in mathematics, deep learning frameworks call the sliding window operation a "convolution".
+\begin{itemize}
+    \item We start with an input tensor and a \textbf{Kernel} (or filter) of size $k_h \times k_w$.
+    \item We slide the kernel over the input. At each position, we compute the element-wise product between the kernel and the input sub-window, then sum the results to produce a single scalar in the output.
+    \item \textbf{Bias:} A scalar bias is usually added to the result.
+\end{itemize}
+
+\subsection{Feature Map and Receptive Field}
+The output of a convolutional layer is called a \textbf{Feature Map}.
+\begin{itemize}
+    \item \textbf{Receptive Field:} The receptive field of a specific neuron in a feature map is the region of the \textit{original input} that influenced its value. As we stack more layers, the receptive field grows (a neuron in layer 2 sees a $3 \times 3$ patch of layer 1, which in turn saw a larger patch of the raw input).
+\end{itemize}
+
+\section{Padding and Stride}
+
+We use padding and stride to control the spatial dimensions of the output feature map.
+
+\subsection{Padding}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/conv-pad.svg}
+    \caption{Two-dimensional cross-correlation with padding. The input is padded with zeros (dashed lines) to maintain output size.}
+    \label{fig:padding}
+\end{figure}
+
+Standard convolution reduces the image size (e.g., a $3 \times 3$ kernel on a $5 \times 5$ input produces a $3 \times 3$ output). If we stack many layers, the image would disappear.
+\textbf{Padding} adds rows and columns of zeros around the borders of the input.
+\begin{itemize}
+    \item By adding $p_h$ rows and $p_w$ columns, we can preserve the input resolution ($Input_{h} + p_h - k_h + 1 = Output_{h}$).
+    \item Typically, we set $p_h = k_h - 1$ to keep dimensions unchanged (for odd kernels).
+\end{itemize}
+
+\subsection{Stride}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/conv-stride.svg}
+    \caption{Cross-correlation with stride 3 vertically and stride 2 horizontally.}
+    \label{fig:stride}
+\end{figure}
+
+Sometimes we \textit{want} to reduce the resolution (downsampling) to reduce computational cost.
+\textbf{Stride} refers to the number of pixels we slide the kernel window at each step.
+\begin{itemize}
+    \item A stride of $s$ reduces the output dimension by a factor of roughly $1/s$.
+\end{itemize}
+
+\subsection{Calculation of Output Dimensions}
+Given an input of size $n_h \times n_w$, a kernel of size $k_h \times k_w$, padding $p_h, p_w$, and stride $s_h, s_w$, the dimensions of the output feature map are given by:
+
+\begin{equation}
+    \text{Output Height} = \left\lfloor \frac{n_h - k_h + 2p_h}{s_h} + 1 \right\rfloor
+\end{equation}
+
+\begin{equation}
+    \text{Output Width} = \left\lfloor \frac{n_w - k_w + 2p_w}{s_w} + 1 \right\rfloor
+\end{equation}
+
+Where $\lfloor \cdot \rfloor$ denotes the floor operation (rounding down).
+\begin{itemize}
+    \item If $p_h = k_h - 1$ (padding to same) and $s_h = 1$, the output size equals the input size.
+    \item If $s_h = 2$, the output size is approximately half the input size.
+\end{itemize}
+
+\section{Multiple Channels}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/conv-multi-in.svg}
+    \caption{Cross-correlation with 2 input channels. The kernel must also have depth 2.}
+    \label{fig:channels}
+\end{figure}
+
+Real images are not just 2D matrices; they have depth (Channels). For example, RGB images have 3 channels ($C_{in}=3$).
+
+Let the input $\mathbf{X}$ have dimensions $H \times W \times C_{in}$.
+Let the output $\mathbf{H}$ have dimensions $H' \times W' \times C_{out}$.
+The kernel $\mathbf{V}$ must now handle the input depth and produce the output depth. Its shape is $k_h \times k_w \times C_{in} \times C_{out}$.
+
+The explicit formula for the value of the output pixel at position $(i,j)$ in the $d$-th output channel is:
+
+\begin{equation}
+    [\mathbf{H}]_{i,j,d} = \sum_{a=-\Delta}^{\Delta} \sum_{b=-\Delta}^{\Delta} \sum_{c} [\mathbf{V}]_{a,b,c,d} [\mathbf{X}]_{i+a, j+b, c}
+\end{equation}
+
+\begin{itemize}
+    \item \textbf{Spatial Sum ($a,b$):} We sum over the local spatial window defined by the kernel size.
+    \item \textbf{Input Channel Sum ($c$):} We sum over \textbf{all} input channels (e.g., Red, Green, Blue). Note that this collapses the input depth: the kernel looks at all input channels simultaneously.
+    \item \textbf{Output Index ($d$):} We repeat this entire process for each distinct output filter $d$ to produce the different output channels.
+\end{itemize}
+
+\subsection{Multiple Input Channels}
+To handle this, our kernel is also 3D. Its shape becomes $k_h \times k_w \times C_{in}$.
+The convolution operation involves computing the cross-correlation for each channel independently and then summing the results.
+
+\subsection{Multiple Output Channels}
+A single kernel extracts only one type of feature (e.g., vertical edges). To extract multiple features, we use multiple independent kernels.
+\begin{itemize}
+    \item If we want $C_{out}$ output channels, we create $C_{out}$ different kernels.
+    \item Each kernel has shape $k_h \times k_w \times C_{in}$.
+    \item The total shape of the kernel tensor is $C_{out} \times C_{in} \times k_h \times k_w$.
+    \item The outputs are stacked together to form a feature map of shape $H \times W \times C_{out}$.
+\end{itemize}
+
+\subsection{1x1 Convolutions}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/conv-1x1.svg}
+    \caption{The 1x1 convolution operation acts as a fully connected layer applied per pixel location.}
+    \label{fig:1x1}
+\end{figure}
+
+A convolution with a $1 \times 1$ kernel seems trivial (it doesn't look at neighbors), but it is widely used.
+\begin{itemize}
+    \item It acts as a \textbf{Fully Connected layer applied per-pixel}.
+    \item It computes a weighted sum of the input channels at every pixel location.
+    \item It is primarily used to adjust the number of channels (increasing or decreasing depth) without changing the width or height of the image.
+\end{itemize}
+
+\section{Pooling}
+
+Pooling layers serve dual purposes: managing sensitivity to location and downsampling.
+
+\subsection{Maximum and Average Pooling}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/cnn/pooling.svg}
+    \caption{Max pooling with a 2x2 pool shape.}
+    \label{fig:pooling}
+\end{figure}
+
+Like convolution, pooling uses a sliding window. However, it has no learnable parameters.
+\begin{itemize}
+    \item \textbf{Max Pooling:} Outputs the maximum value in the window. This detects \textit{if} a pattern (like an edge) exists anywhere in that small region. It makes the representation invariant to small shifts (if the edge moves 1 pixel, the max value in the window remains the same).
+    \item \textbf{Average Pooling:} Outputs the average value of the window.
+\end{itemize}
+
+\section{Convolutional Neural Networks (LeNet)}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.9\textwidth]{Images/cnn/lenet.svg}
+    \caption{Data flow in LeNet-5. The input is a handwritten digit, and the output is a probability vector over 10 classes.}
+    \label{fig:lenet}
+\end{figure}
+
+\textbf{LeNet-5} (1998) was the first successful CNN, designed for handwritten digit recognition (MNIST).
+
+\subsection{Architecture}
+It established the standard pattern for early CNNs:
+\begin{enumerate}
+    \item \textbf{Convolutional Block:} Convolution layer (with padding) $\to$ Sigmoid Activation $\to$ Average Pooling.
+    \item \textbf{Repetition:} Another Conv $\to$ Activation $\to$ Pooling block to extract higher-level features and reduce resolution.
+    \item \textbf{Dense Block:} The 2D feature maps are flattened into vectors and passed through fully connected layers to produce the final classification.
+\end{enumerate}
+
+
+\chapter{Modern Convolutional Neural Networks}
+
+\section{Deep Convolutional Neural Networks (AlexNet)}
+
+For a long time, neural networks were outperformed by classical machine learning methods (like SVMs) because they were difficult to train and lacked sufficient data. The breakthrough came in 2012 with \textbf{AlexNet}, which showed that deep CNNs could achieve state-of-the-art results on massive datasets like ImageNet.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.4\textwidth]{Images/cnn/alexnet.svg}
+    \caption{The LeNet (left) compared to AlexNet (right). The AlexNet architecture consists of 5 convolutional layers and 3 fully connected layers.}
+    \label{fig:alexnet}
+\end{figure}
+
+\subsection{Key Design Choices}
+AlexNet looks very similar to LeNet (introduced in Chapter 7) but is much deeper and wider. Crucially, it introduced several paradigms that are now standard:
+\begin{itemize}
+    \item \textbf{ReLU Activation:} Instead of the Sigmoid or Tanh functions used in LeNet (which suffer from the vanishing gradient problem), AlexNet used the Rectified Linear Unit ($ReLU(x) = \max(0, x)$). This allows for faster training and better convergence in deep models.
+    \item \textbf{Dropout:} To control overfitting in the massive fully connected layers (which contained millions of parameters), AlexNet employed Dropout regularization.
+    \item \textbf{Data Augmentation:} To artificially expand the training dataset and make the model invariant to transformations, they used techniques like random cropping, flipping, and color jittering.
+\end{itemize}
+
+\section{Networks Using Blocks (VGG)}
+
+While AlexNet showed that deep networks work, its architecture was somewhat ad-hoc (e.g., using different kernel sizes like $11\times11$, $5\times5$ in early layers). \textbf{VGG} (Visual Geometry Group) proposed a systematic design philosophy: using \textbf{Blocks}.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/cnn/vgg.svg}
+    \caption{From AlexNet to VGG. A VGG block consists of a sequence of 3x3 convolutions followed by a max-pooling layer.}
+    \label{fig:vgg}
+\end{figure}
+
+\subsection{VGG Blocks}
+The core idea is to replace large kernels with a sequence of essentially the smallest possible kernels: $3 \times 3$.
+\begin{itemize}
+    \item Two stacked $3 \times 3$ convolutions have the same effective receptive field ($5 \times 5$) as a single $5 \times 5$ convolution.
+    \item \textbf{Benefit:} This stack has fewer parameters and more non-linearities (two ReLUs instead of one), making the function class more expressive.
+\end{itemize}
+VGG networks are constructed by stacking these blocks (convolutions + pooling) followed by fully connected layers. This modularity allows for easy scaling of depth (e.g., VGG-16, VGG-19).
+
+\section{Network in Network (NiN)}
+
+VGG and AlexNet share a major inefficiency: they rely on massive Fully Connected (FC) layers at the end of the network. These layers often contain the vast majority of the model's parameters, leading to a high risk of overfitting and massive memory consumption. \textbf{NiN} proposes a radical structural change to solve this.
+
+\subsection{Replacing FC Layers with 1x1 Convolutions}
+Instead of flattening the feature maps into a vector and passing them through a dense matrix, NiN applies a \textbf{$1 \times 1$ Convolution}.
+\begin{itemize}
+    \item As discussed in Chapter 7, a $1 \times 1$ convolution acts as a per-pixel fully connected layer.
+    \item If we want the network to output scores for 1000 classes, we simply set the number of filters in the last $1 \times 1$ convolutional layer to 1000. This produces an output tensor of shape $H \times W \times 1000$.
+\end{itemize}
+
+\subsection{Global Average Pooling (GAP)}
+To get the final classification score, NiN introduces \textbf{Global Average Pooling}.
+\begin{itemize}
+    \item Instead of learning weights to combine the spatial features, we simply take the \textit{average} of each $H \times W$ feature map.
+    \item \textbf{Logic:} Each of the 1000 output channels represents the "confidence map" for a specific class. Averaging this map gives the global score for that class.
+    \item \textbf{Advantages:} 
+    \begin{enumerate}
+        \item \textbf{Parameter Efficiency:} This approach has \textit{zero} learnable parameters in the final stage, eliminating the overfitting prone FC layers.
+        \item \textbf{Locality:} The activation maps retain the spatial structure and locality of the features right up to the end.
+    \end{enumerate}
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.9\textwidth]{Images/cnn/nin.svg}
+    \caption{Comparing the architectures of VGG and NiN, and of their blocks.}
+    \label{fig:nin}
+\end{figure}
+
+\section{Multi-Branch Networks (GoogLeNet)}
+
+In standard networks, we must choose a single kernel size ($3 \times 3$, $5 \times 5$, etc.) for each layer. \textbf{GoogLeNet} asks: why not use them all?
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/cnn/inception.svg}
+    \caption{The Inception Block. It concatenates outputs from 1x1, 3x3, and 5x5 convolutions and a pooling path.}
+    \label{fig:inception}
+\end{figure}
+
+\subsection{The Inception Block}
+The Inception block connects multiple branches in parallel. The input is sent simultaneously through:
+\begin{itemize}
+    \item $1 \times 1$ convolutions.
+    \item $3 \times 3$ convolutions.
+    \item $5 \times 5$ convolutions.
+    \item Max Pooling.
+\end{itemize}
+The outputs of these branches are concatenated along the channel dimension. This allows the network to capture features at different scales (local details via small kernels, broader shapes via large kernels) simultaneously.
+
+\section{Batch Normalization}
+
+Training deep neural networks is challenging because the distribution of input data to internal layers changes during training as the parameters of the previous layers change. This phenomenon is technically called \textbf{Internal Covariate Shift}.
+
+\subsection{The Problem: Shifting Distributions}
+Consider a deep network. During backpropagation, we update the weights of the first layer. This changes the output of the first layer.
+\begin{itemize}
+    \item Consequently, the \textit{input distribution} for the second layer changes.
+    \item The second layer must essentially "re-learn" to adapt to this new distribution.
+    \item This effect compounds deeper in the network. The deeper layers are chasing a moving target.
+\end{itemize}
+
+\subsection{The Solution: Normalization}
+Batch Normalization (BN) fixes this by explicitly forcing the activations of a layer to have a stable mean and variance (specifically, zero mean and unit variance) throughout training.
+
+For a minibatch $\mathcal{B} = \{x_1, \dots, x_m\}$, the BN transformation involves four distinct steps:
+
+\subsubsection{1. Calculate Batch Statistics}
+First, we compute the empirical mean and variance of the minibatch:
+\begin{equation}
+    \hat{\mu}_{\mathcal{B}} = \frac{1}{m} \sum_{i=1}^m x_i, \quad
+    \hat{\sigma}_{\mathcal{B}}^2 = \frac{1}{m} \sum_{i=1}^m (x_i - \hat{\mu}_{\mathcal{B}})^2
+\end{equation}
+
+\subsubsection{2. Normalize}
+We normalize each input $x_i$ using these statistics. We add a small constant $\epsilon$ (e.g., $10^{-5}$) to the denominator for numerical stability:
+\begin{equation}
+    \hat{x}_i = \frac{x_i - \hat{\mu}_{\mathcal{B}}}{\sqrt{\hat{\sigma}_{\mathcal{B}}^2 + \epsilon}}
+\end{equation}
+
+\subsubsection{3. Scale and Shift (The Learnable Parameters)}
+Simply normalizing to unit Gaussian is not always optimal. To restore the representational power, BN introduces two \textbf{learnable parameters} per feature: $\gamma$ (Scale) and $\beta$ (Shift).
+\begin{equation}
+    y_i = \gamma \odot \hat{x}_i + \beta
+\end{equation}
+
+\subsection{Placement and Intuition (Why before Activation?)}
+BN is typically placed \textbf{after} the linear/convolution transformation but \textbf{before} the activation function (like ReLU).
+\[
+\mathbf{h} = \phi(\text{BN}(\mathbf{W}\mathbf{x} + \mathbf{b}))
+\]
+\textbf{Why this order?}
+\begin{itemize}
+    \item \textbf{Centering for Non-Linearity:} ReLU works by cutting off inputs $<0$.
+    \item By normalizing the input first, we center the distribution at 0. This ensures that roughly half of the inputs are negative and half are positive.
+    \item Consequently, ReLU effectively "discards" (cuts off) about half the inputs. This is desirable! It ensures the activation function is operating in its non-linear regime.
+    \item If we didn't normalize, the data might be all positive (ReLU becomes linear) or all negative (ReLU becomes dead). Normalization maximizes the utility of the non-linearity.
+\end{itemize}
+
+\subsection{Application to Layers (Direction of Metrics)}
+While normalization is always performed along the "batch" dimension, the \textbf{direction of the metrics} (which axes we average over) changes based on the input structure.
+
+\subsubsection{1. Fully Connected Layers}
+Input shape: $(n, d)$ (Batch size, Feature dimension).
+\begin{itemize}
+    \item We normalize \textbf{each feature dimension} independently.
+    \item We calculate mean/variance across the batch dimension $n$.
+    \item We learn $d$ pairs of parameters $(\gamma, \beta)$.
+\end{itemize}
+
+\subsubsection{2. Convolutional Layers}
+Input shape: $(n, h, w, c)$ (Batch, Height, Width, Channels).
+\begin{itemize}
+    \item We want to preserve \textbf{translation invariance}: the same filter should behave the same way regardless of where in the image it is applied.
+    \item Therefore, we calculate statistics \textbf{per channel}.
+    \item We average over the batch dimension $n$ \textbf{AND} the spatial dimensions $(h, w)$.
+    \item All pixels in the same channel (across the whole batch) are treated as samples from the same distribution.
+    \item We learn $c$ pairs of parameters $(\gamma, \beta)$.
+\end{itemize}
+
+\subsection{Training vs. Inference}
+\begin{itemize}
+    \item \textbf{Training:} Normalize using the mean/variance of the \textbf{current minibatch}. This introduces noise (regularization).
+    \item \textbf{Inference:} Normalize using the \textbf{global moving average} of mean/variance collected during training. We cannot depend on a batch during prediction.
+\end{itemize}
+
+\section{Residual Networks (ResNet)}
+
+As we add more layers to a network, theory suggests performance should improve. However, in practice, deeper networks often perform worse due to optimization difficulties (vanishing gradients). \textbf{ResNet} solves this by changing \textit{what} the layers learn.
+
+\subsection{The Residual Block}
+Instead of trying to learn the underlying mapping $H(\mathbf{x})$ directly, we let the non-linear layers fit a \textbf{residual mapping}:
+\[
+F(\mathbf{x}) := H(\mathbf{x}) - \mathbf{x}
+\]
+The original mapping is then reconstructed as $H(\mathbf{x}) = F(\mathbf{x}) + \mathbf{x}$.
+\begin{itemize}
+    \item \textbf{Intuition:} It is easier to optimize the residual mapping to zero (learning an identity function) than to learn an identity function from scratch with non-linear layers.
+    \item \textbf{Operation:} We compute the output of the conv layers $F(\mathbf{x})$ and then add the original input $\mathbf{x}$ to it before the final ReLU activation.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.6\textwidth]{Images/cnn/residual-block.svg}
+    \caption{A Residual Block with a skip connection. The input $\mathbf{x}$ is added to the output of the convolutional layers $f(\mathbf{x})$.}
+    \label{fig:resnet_block}
+\end{figure}
+
+
+\subsection{Variants of the Skip Connection}
+A critical practical issue is that element-wise addition $\mathbf{x} + F(\mathbf{x})$ requires $\mathbf{x}$ and $F(\mathbf{x})$ to have the \textbf{exact same shape} (height, width, and number of channels).
+However, in a CNN, we frequently halve the resolution (stride 2) or double the number of channels. ResNet handles this using two types of residual blocks.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.6\textwidth]{Images/cnn/resnet-block.svg}
+    \caption{Left: The Identity Block (input and output have same shape). Right: The Convolutional Block (uses a $1 \times 1$ conv to match dimensions).}
+    \label{fig:resnet_variants}
+\end{figure}
+
+\subsubsection{1. The Identity Block (Standard)}
+Used when the input $\mathbf{x}$ and the residual output $F(\mathbf{x})$ have the same dimensions.
+\begin{itemize}
+    \item The skip connection is a direct identity wire.
+    \item \textbf{Formula:} $\mathbf{y} = F(\mathbf{x}, \{W_i\}) + \mathbf{x}$.
+    \item \textbf{Parameters:} No extra parameters are added.
+\end{itemize}
+
+\subsubsection{2. The Convolutional Block (1x1 Projection)}
+Used when dimensions change (e.g., when moving from a layer with 64 channels to 128 channels, or when stride=2 is used).
+We cannot simply add $\mathbf{x}$ to $F(\mathbf{x})$. We must "project" $\mathbf{x}$ into the new shape using a \textbf{$1 \times 1$ convolution}.
+\begin{itemize}
+    \item The skip connection includes a $1 \times 1$ conv layer (often with stride 2).
+    \item \textbf{Formula:} $\mathbf{y} = F(\mathbf{x}, \{W_i\}) + W_s \mathbf{x}$.
+    \item \textbf{Why $1 \times 1$?} It allows us to linearly change the channel depth and spatial resolution (via stride) to match $F(\mathbf{x})$ with minimal computational cost, maintaining the "shortcut" nature of the connection.
+\end{itemize}
+
+\subsection{Full Architecture}
+A full ResNet (e.g., ResNet-18 or ResNet-50) consists of:
+\begin{enumerate}
+    \item A standard $7 \times 7$ convolution and Max Pooling (similar to GoogLeNet) at the start.
+    \item A stack of 4 "stages". Each stage contains multiple residual blocks.
+    \item The first block of stages 2, 3, and 4 typically uses the \textbf{Convolutional Block} (stride 2, 1x1 projection) to downsample.
+    \item The subsequent blocks in each stage use the \textbf{Identity Block}.
+    \item Global Average Pooling and a final Dense layer.
+\end{enumerate}
+
+\section{Densely Connected Networks (DenseNet)}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.3\textwidth]{Images/cnn/densenet-block.svg}
+    \caption{A Dense Block. Each layer's output is concatenated to the inputs of all subsequent layers.}
+    \label{fig:densenet_block}
+\end{figure}
+
+\textbf{DenseNet} (2017) takes the idea of skip connections to the extreme. While ResNet allows signals to bypass layers via addition, DenseNet connects every layer to every other layer in a feed-forward fashion via \textbf{concatenation}.
+
+\subsection{Information Flow: Addition vs. Concatenation}
+To understand why DenseNet works, we must compare the mathematical operation of the skip connection with ResNet.
+
+\subsubsection{ResNet: The "Summation" Strategy}
+In a ResNet, the output of a block is:
+\[
+\mathbf{y} = f(\mathbf{x}) + \mathbf{x}
+\]
+Mathematically, this decomposes a complex function into a linear term ($\mathbf{x}$) and a non-linear residual ($f(\mathbf{x})$).
+\begin{itemize}
+    \item \textbf{The Limitation:} By adding the residual to the identity, we \textbf{merge} the information. The flow of information is additive. Once $f(\mathbf{x})$ is added to $\mathbf{x}$, the subsequent layers cannot easily distinguish the original input $\mathbf{x}$ from the modification $f(\mathbf{x})$. The features are "mixed."
+\end{itemize}
+
+\subsubsection{DenseNet: The "Preservation" Strategy}
+In a DenseNet, the output of the $l$-th layer is formed by concatenating the outputs of all previous layers:
+\[
+\mathbf{x}_l = H_l([\mathbf{x}_0, \mathbf{x}_1, \dots, \mathbf{x}_{l-1}])
+\]
+where $[\cdot]$ denotes concatenation along the channel dimension.
+\begin{itemize}
+    \item \textbf{Feature Reuse:} Unlike ResNet, the original features $\mathbf{x}_0$ are not merged or modified. They remain explicitly available in their original form to layer 10, layer 50, or layer 100.
+    \item \textbf{Function Approximation Analogy:} Think of the Taylor expansion of a function:
+    \[ f(x) = f(0) + f'(0)x + \frac{1}{2}f''(0)x^2 + \dots \]
+    \begin{itemize}
+        \item \textbf{ResNet} approximates this by summing the terms together into a single value.
+        \item \textbf{DenseNet} collects the terms separately: $[\mathbf{x}, f_1(\mathbf{x}), f_2(\mathbf{x}, f_1(\mathbf{x})), \dots]$.
+    \end{itemize}
+    This allows the final classification layer to explicitly "choose" whether it needs the raw edges (early terms) or complex textures (later terms) without having to extract them from a mixed sum.
+\end{itemize}
+
+\subsection{Dense Blocks and Growth Rate}
+Since we are stacking features rather than summing them, the channel dimension can explode.
+
+\begin{itemize}
+    \item \textbf{Growth Rate ($k$):} DenseNet introduces a hyperparameter $k$ (typically small, e.g., 32). Each convolutional layer adds exactly $k$ new channels to the "global state."
+    \item If the input has $c_0$ channels, the input to the $l$-th layer has $c_0 + k \times (l-1)$ channels.
+    \item This architecture is surprisingly parameter-efficient because the layers inside the block can be very narrow (small $k$), as they only need to learn the \textit{new} information, relying on the preserved massive history of previous layers for context.
+\end{itemize}
+
+\subsection{Transition Layers (Controlling Complexity)}
+Because the number of channels grows linearly with depth, we need a mechanism to reduce dimensions between dense blocks.
+\textbf{Transition Layers} are $1 \times 1$ convolutions followed by $2 \times 2$ average pooling.
+They reduce the number of channels (typically by half) to prevent the model from becoming too wide computationally.

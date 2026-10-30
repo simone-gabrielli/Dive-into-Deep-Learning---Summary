@@ -1,0 +1,498 @@
+\chapter{Recurrent Neural Networks}
+
+\section{Working with Sequences}
+
+Up until now, we have mostly dealt with data where samples are Independent and Identically Distributed (I.I.D.). For example, in image classification, the picture of a cat in sample $i$ does not depend on the picture of a dog in sample $i-1$.
+
+However, many real-world data sources are \textbf{sequential}:
+\begin{itemize}
+    \item \textbf{Audio:} A sound wave is a sequence of amplitude measurements.
+    \item \textbf{Text:} A sentence is a sequence of words.
+    \item \textbf{Time Series:} Stock prices or weather data where today's value depends on yesterday's.
+\end{itemize}
+
+\subsection{Autoregressive Models}
+To model sequences, we need to predict the current observation $x_t$ based on the past observations $x_{t-1}, \dots, x_1$.
+\[
+P(x_t \mid x_{t-1}, \dots, x_1)
+\]
+
+\subsection{Markov Models}
+Since looking back at the entire history is computationally expensive (the number of inputs would grow indefinitely as time $t$ increases), we often use the \textbf{Markov Assumption}. We assume that the future is conditionally independent of the past, given a short history of length $\tau$.
+
+\paragraph{First-Order Markov Model:}
+The simplest case is when $\tau = 1$. We assume that $x_t$ depends \textit{only} on the immediately preceding step $x_{t-1}$.
+\[
+P(x_t \mid x_{t-1}, \dots, x_1) \approx P(x_t \mid x_{t-1})
+\]
+\textbf{Note:} Effectively, we remodel the complex sequence problem into a first-order Markov model. If our model is powerful enough, the "state" at $t-1$ should capture all relevant historical information needed to predict $t$.
+
+\section{Language Models}
+
+The goal of a language model is to estimate the probability distribution of a sequence of tokens. This is fundamental for tasks like speech recognition or machine translation, where we want to choose the most likely sentence among several candidates (e.g., distinguishing "recognize speech" from "wreck a nice beach").
+
+\subsection{Probabilistic Formulation}
+Let a text sequence of length $T$ be represented as tokens $x_1, x_2, \dots, x_T$. We want to compute the joint probability $P(x_1, x_2, \dots, x_T)$.
+
+\subsubsection{The Chain Rule of Probability}
+Directly estimating the joint probability is impossible because the number of possible sentences is infinite. However, using the basic chain rule of probability, we can factorize the joint distribution into a product of conditional probabilities:
+\begin{equation}
+    P(x_1, x_2, \dots, x_T) = \prod_{t=1}^{T} P(x_t \mid x_1, \dots, x_{t-1})
+\end{equation}
+\textbf{Interpretation:} The probability of the entire sequence is the probability of the first word, times the probability of the second word given the first, and so on.
+\begin{itemize}
+    \item $P(x_1)$: How likely is the sentence to start with token $x_1$?
+    \item $P(x_t \mid x_{1}, \dots, x_{t-1})$: Given the entire history (context), what is the likelihood of the next token $x_t$?
+\end{itemize}
+
+\subsection{Markov Models and N-Grams}
+The problem with the chain rule is that the context $x_1, \dots, x_{t-1}$ grows indefinitely. Calculating $P(x_{100} \mid x_1, \dots, x_{99})$ requires observing that exact 99-word prefix in our dataset, which is statistically impossible (data sparsity).
+
+To solve this, we apply the \textbf{Markov Assumption}: we assume that the probability of the next word depends only on a short window of recent predecessors, rather than the entire history.
+
+\subsubsection{1. Unigram Model (Independence)}
+If we assume each word is completely independent of its context:
+\[
+P(x_1, \dots, x_T) \approx \prod_{t=1}^{T} P(x_t)
+\]
+This destroys all grammatical structure (e.g., "the cat sat" has the same probability as "sat cat the").
+
+\subsubsection{2. Bigram Model (First-Order Markov)}
+We assume the next word depends only on the \textbf{one} preceding word:
+\[
+P(x_t \mid x_1, \dots, x_{t-1}) \approx P(x_t \mid x_{t-1})
+\]
+The joint probability becomes:
+\begin{equation}
+    P(x_1, \dots, x_T) \approx P(x_1) \cdot \prod_{t=2}^{T} P(x_t \mid x_{t-1})
+\end{equation}
+
+\subsubsection{3. Estimation and Laplace Smoothing}
+In a naive Bigram model, we estimate probabilities by counting frequencies:
+\[
+\hat{P}(x_t \mid x_{t-1}) = \frac{n(x_{t-1}, x_t)}{n(x_{t-1})}
+\]
+\textbf{The Zero-Frequency Problem:} If the specific pair $(x_{t-1}, x_t)$ never appeared in our training data, the probability is 0. Since we multiply probabilities, a single zero count collapses the probability of the entire sentence to 0, even if the rest of the sentence is perfectly valid.
+
+\textbf{Laplace Smoothing (Add-one Smoothing):} To fix this, we add a small constant (usually $\alpha=1$) to all counts. This simulates seeing every possible word combination at least once.
+\begin{equation}
+    \hat{P}(x_t \mid x_{t-1}) = \frac{n(x_{t-1}, x_t) + \alpha}{n(x_{t-1}) + \alpha V}
+\end{equation}
+where $V$ is the size of the vocabulary. The term $\alpha V$ in the denominator ensures the probabilities still sum to 1.
+
+\subsection{The Curse of Dimensionality}
+Why not just use $N=10$ or $N=20$?
+The number of model parameters grows exponentially with $N$.
+\begin{itemize}
+    \item Vocabulary size: $V$.
+    \item Bigram parameters ($N=2$): $V^2$.
+    \item Trigram parameters ($N=3$): $V^3$.
+\end{itemize}
+If $V = 10,000$ words, a Trigram model requires storing $10^{12}$ (1 trillion) counters. Most of these counts will be zero in any training set (Data Sparsity), making probability estimation unreliable even with smoothing.
+
+\subsection{Perplexity (Evaluation Metric)}
+How do we measure if a language model is "good"? We use \textbf{Perplexity}.
+Mathematically, it is the exponentiated average negative log-likelihood (cross-entropy) per token:
+\begin{equation}
+    \text{PPL} = \exp\left( - \frac{1}{T} \sum_{t=1}^{T} \log P(x_t \mid x_{<t}) \right)
+\end{equation}
+\textbf{Intuition:}
+\begin{itemize}
+    \item \textbf{Perfect Model:} PPL = 1 (predicts next word with certainty).
+    \item \textbf{Random Guessing:} PPL = Vocabulary Size $V$.
+    \item A perplexity of 50 means the model is as confused as if it were choosing uniformly from 50 reasonable possibilities. Lower is better.
+\end{itemize}
+
+\section{Recurrent Neural Networks (RNNs)}
+
+To solve the memory and fixed-context issues of N-grams, we introduce networks that possess an internal state. Unlike MLPs, which are stateless (feedforward), RNNs are dynamic systems.
+
+\subsection{RNNs with Hidden States}
+
+In a standard Multilayer Perceptron (MLP) with a single hidden layer, the hidden state $\mathbf{H}$ is strictly a function of the current input $\mathbf{X}$.
+\[
+\mathbf{H} = \phi(\mathbf{X} \mathbf{W}_{xh} + \mathbf{b}_h)
+\]
+This architecture has no concept of "sequence" or "time"; it treats every input as an independent event.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/rnn/rnn.svg}
+    \caption{An RNN with a hidden state.}
+    \label{fig:rnn}
+\end{figure}
+
+\subsubsection{The Recurrence Formula}
+In an RNN, the hidden state $\mathbf{H}_t$ at time step $t$ is a function of:
+\begin{enumerate}
+    \item The current input $\mathbf{X}_t$.
+    \item The \textbf{previous hidden state} $\mathbf{H}_{t-1}$ (the memory of the past).
+\end{enumerate}
+
+The governing equation for the hidden state update is:
+\begin{equation}
+    \mathbf{H}_t = \phi(\mathbf{X}_t \mathbf{W}_{xh} + \mathbf{H}_{t-1} \mathbf{W}_{hh} + \mathbf{b}_h)
+\end{equation}
+
+\begin{itemize}
+    \item $\mathbf{X}_t \in \mathbb{R}^{n \times d}$: Input minibatch at time $t$ ($n$=batch size, $d$=input dim).
+    \item $\mathbf{H}_{t-1} \in \mathbb{R}^{n \times h}$: Hidden state from the previous step ($h$=hidden dim).
+    \item $\mathbf{W}_{xh} \in \mathbb{R}^{d \times h}$: Weights separating input information.
+    \item $\mathbf{W}_{hh} \in \mathbb{R}^{h \times h}$: Weights determining how the \textit{past} affects the \textit{present}. This is the "recurrent" connection.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/rnn/unfolded-rnn.svg}
+    \caption{Left: The cyclic view of an RNN. Right: The "unrolled" computational graph showing the flow of data through time steps $t-1, t, t+1$.}
+    \label{fig:rnn_unrolled}
+\end{figure}
+
+\subsubsection{Computational Concatenation}
+Mathematically, the summation $\mathbf{X}_t \mathbf{W}_{xh} + \mathbf{H}_{t-1} \mathbf{W}_{hh}$ can be equivalently expressed as a single matrix multiplication by concatenating the input and hidden state.
+\[
+[\mathbf{X}_t, \mathbf{H}_{t-1}] \cdot \mathbf{W}_{combined}
+\]
+where $[\mathbf{X}_t, \mathbf{H}_{t-1}]$ is a matrix of shape $n \times (d+h)$ and $\mathbf{W}_{combined}$ is the concatenation of $\mathbf{W}_{xh}$ and $\mathbf{W}_{hh}$. This is how many libraries implement RNN cells for efficiency.
+
+\subsubsection{The Output Layer}
+The hidden state $\mathbf{H}_t$ is merely an internal representation. To produce a prediction (e.g., the next word probability), we pass $\mathbf{H}_t$ through an output layer:
+\begin{equation}
+    \mathbf{O}_t = \mathbf{H}_t \mathbf{W}_{hq} + \mathbf{b}_q
+\end{equation}
+Note that the output $\mathbf{O}_t$ depends on $\mathbf{H}_t$, which in turn depends on $\mathbf{H}_{t-1}$, and so on. Therefore, $\mathbf{O}_t$ implicitly depends on the entire history sequence $X_1, \dots, X_t$.
+
+\section{Implementation and Gradient Clipping}
+
+When training RNNs, we encounter specific stability challenges.
+
+\subsection{Perplexity}
+To measure performance in language modeling, we use \textbf{Perplexity} rather than simple accuracy. It is the exponential of the cross-entropy loss:
+\[
+\text{Perplexity} = \exp\left( -\frac{1}{n} \sum_{t=1}^n \log P(x_t \mid x_{t-1}, \dots) \right)
+\]
+\begin{itemize}
+    \item \textbf{1.0:} Perfect prediction (the model is certain).
+    \item \textbf{Infinity:} Worst possible prediction (random guessing).
+\end{itemize}
+
+\subsection{Gradient Clipping}
+\textbf{The Problem:} We have a \textit{single} set of weights $\mathbf{W}$ that is reused for every single time step $T$. During backpropagation, the gradients from all $T$ steps are summed/multiplied.
+\begin{itemize}
+    \item If the weights are slightly larger than 1, multiplying them $T$ times (e.g., $1.01^{100}$) leads to massive values.
+    \item This causes \textbf{Exploding Gradients}, where the optimization takes a massive step and destroys the model parameters.
+\end{itemize}
+
+\textbf{The Solution:} We limit (clip) the size of the gradient vector $\mathbf{g}$. If the norm $\|\mathbf{g}\|$ exceeds a threshold $\theta$, we scale it down:
+\[
+\mathbf{g} \leftarrow \min\left(1, \frac{\theta}{\|\mathbf{g}\|}\right) \mathbf{g}
+\]
+This ensures the direction of the gradient is preserved, but the step size is restricted to be safe.
+
+\section{Backpropagation Through Time (BPTT)}
+
+Training an RNN is significantly harder than an MLP because the gradient must flow backwards not just through layers, but \textbf{through time}.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/rnn/rnn-bptt.svg}
+    \caption{Computational graph showing dependencies for an RNN model with three time steps. Boxes represent variables (not shaded) or parameters (shaded) and circles represent operators.}
+    \label{fig:bptt}
+\end{figure}
+
+\subsection{Conceptual Explanation (The "Telephone Game")}
+
+An RNN processing a sequence of length $T$ is mathematically identical to a standard feed-forward network with $T$ layers, where every layer shares the \textit{exact same weights} $\mathbf{W}$. This is called "unrolling" or "unfolding" the network.
+
+Imagine a line of people (time steps).
+\begin{enumerate}
+    \item \textbf{Forward Pass:} Person 1 whispers to Person 2, who whispers to Person 3, and so on. This is the hidden state passing forward.
+    \item \textbf{Error:} Person 10 shouts "You got the message wrong!" This is the Loss $L$.
+    \item \textbf{Backward Pass (BPTT):} We need to figure out who is to blame. Person 10 blames Person 9. Person 9 blames Person 8, but also adds their own confusion to the mix.
+\end{enumerate}
+
+In BPTT, the gradient at step $t$ depends on two things:
+\begin{itemize}
+    \item The immediate error at step $t$ (Did I predict the output wrong?).
+    \item The error flowing back from step $t+1$ (Did my state cause the \textit{next} step to be wrong?).
+\end{itemize}
+
+\subsection{Mathematical Formulation}
+The gradient of the loss $L$ with respect to the recurrent weights $\mathbf{W}_{hh}$ is a sum over all time steps:
+\[
+\frac{\partial L}{\partial \mathbf{W}_{hh}} = \sum_{t=1}^T \frac{\partial L_t}{\partial \mathbf{W}_{hh}}
+\]
+However, calculating $\frac{\partial L_t}{\partial \mathbf{W}_{hh}}$ is tricky because $\mathbf{W}_{hh}$ was used to create $H_t$, but it was \textit{also} used to create $H_{t-1}$, which created $H_t$.
+
+By applying the chain rule, we see that the gradient involves a product of $k$ matrices (where $k$ is how far back we look):
+\[
+\frac{\partial H_t}{\partial \mathbf{W}_{hh}} \propto \prod_{k=1}^t \frac{\partial H_k}{\partial H_{k-1}}
+\]
+
+\subsection{Truncated BPTT}
+For very long sequences (e.g., a book with 100,000 words), unrolling the graph fully is computationally infeasible (memory overflow) and leads to unstable gradients.
+\textbf{Solution:} We truncate the sequence. We split the text into shorter segments (e.g., length 35).
+\begin{itemize}
+    \item We run forward and backward propagation only within this segment.
+    \item \textbf{Important:} We pass the final hidden state $\mathbf{H}_{35}$ of segment 1 as the \textit{initial} hidden state for segment 2. This allows the model to "remember" context across segments during the forward pass, even though gradients are cut off.
+\end{itemize}
+
+\subsection{The Problem of Vanishing Gradients}
+The term $\frac{\partial \mathbf{H}_t}{\partial \mathbf{H}_k}$ in BPTT involves repeated multiplication of the weight matrix $\mathbf{W}_{hh}$ (conceptually $\mathbf{W}^{t-k}$).
+\begin{itemize}
+    \item If the eigenvalues of $\mathbf{W}$ are $< 1$, the gradient shrinks exponentially to 0 (Vanishing Gradient). The model forgets long-term dependencies (e.g., it can't remember the subject of a sentence if it was 20 words ago).
+    \item If the eigenvalues are $> 1$, the gradient grows exponentially (Exploding Gradient).
+\end{itemize}
+This limitation motivates the creation of gated architectures like \textbf{GRUs} and \textbf{LSTMs} (Chapter 9).
+
+\paragraph{Analogy:} Reading a book.
+When you read a sentence, you don't treat every word as an isolated event (MLP), nor do you re-read the previous 5 words every time (N-gram). Instead, you maintain a "mental image" of the plot so far ($H_{t-1}$). When you read a new word ($X_t$), you update your mental image ($H_t$) using both the new word and your previous understanding.
+
+\textit{(Note: The solution to Vanishing Gradients requires changing the architecture itself, leading to Gated RNNs like LSTMs and GRUs, discussed in the next chapter.)}
+
+\chapter{Modern Recurrent Neural Networks}
+
+\section{Long Short-Term Memory (LSTM)}
+
+Standard RNNs struggle with long sequences due to vanishing and exploding gradients. The \textbf{LSTM} architecture (Hochreiter \& Schmidhuber, 1997) solves this by introducing a dedicated memory cell and a mechanism to control the flow of information explicitly.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/rnn/lstm-3.svg}
+    \caption{LSTM complete architecture: the Input adds to the memory, the Forget removes from memory, and the Output reads from memory.}
+    \label{fig:lstm_cell}
+\end{figure}
+
+\subsection{Logical Intuition: The Conveyor Belt}
+The key to understanding the LSTM is the \textbf{Cell State} ($\mathbf{C}_t$), which runs straight down the top of the diagram (see Fig \ref{fig:lstm_cell}).
+\begin{itemize}
+    \item \textbf{The Highway:} Think of the Cell State as a conveyor belt. Information can flow along it unchanged.
+    \item \textbf{The Gates:} The LSTM does not fundamentally transformation the memory at every step (like an RNN does). Instead, it has the ability to \textit{remove} or \textit{add} information to the conveyor belt, regulated by structures called \textbf{Gates}.
+    \item \textbf{Separation of Concerns:} LSTM separates the \textbf{Memory} ($\mathbf{C}_t$, the long-term storage) from the \textbf{Hidden State} ($\mathbf{H}_t$, the working memory used for immediate predictions).
+\end{itemize}
+
+\subsection{Mathematical Intuition: Why it Solves Vanishing Gradients}
+In a standard RNN, the gradient flow involves repeated multiplication by the weight matrix $\mathbf{W}$.
+\[
+h_t = \tanh(\mathbf{W} h_{t-1}) \implies \frac{\partial h_t}{\partial h_{t-1}} \approx \mathbf{W}
+\]
+In an LSTM, the cell state update is \textbf{additive}, not purely multiplicative:
+\[
+\mathbf{C}_t = \mathbf{F}_t \odot \mathbf{C}_{t-1} + \mathbf{I}_t \odot \tilde{\mathbf{C}}_t
+\]
+If the Forget Gate $\mathbf{F}_t$ is set to $1$ (remember everything) and the Input Gate $\mathbf{I}_t$ is $0$ (ignore new input), the equation becomes:
+\[
+\mathbf{C}_t = 1 \cdot \mathbf{C}_{t-1} + 0 \implies \mathbf{C}_t = \mathbf{C}_{t-1}
+\]
+\textbf{The Consequence:} The gradient of $C_t$ with respect to $C_{t-1}$ is $\mathbf{1}$.
+This acts like a \textbf{ResNet skip connection} through time. The error signal can backpropagate through 100 time steps without decaying, because it flows through the "linear" path of the cell state.
+
+\subsection{The Gating Mechanisms}
+
+LSTMs use three "gates". A gate is simply a sigmoid neural net layer ($\sigma$) which outputs numbers between 0 and 1, describing how much of each component should be let through.
+
+\subsubsection{1. Input Gate ($I_t$) \& Candidate Memory ($\tilde{C}_t$)}
+We first decide what new information we're going to store in the cell state.
+\begin{itemize}
+    \item \textbf{Sigmoid Layer ($I_t$):} Decides \textit{which values} we'll update.
+    \item \textbf{Tanh Layer ($\tilde{C}_t$):} Creates a vector of new candidate values that could be added to the state.
+\end{itemize}
+\[
+\mathbf{I}_t = \sigma(\mathbf{X}_t \mathbf{W}_{xi} + \mathbf{H}_{t-1} \mathbf{W}_{hi} + \mathbf{b}_i)
+\]
+\[
+\tilde{\mathbf{C}}_t = \tanh(\mathbf{X}_t \mathbf{W}_{xc} + \mathbf{H}_{t-1} \mathbf{W}_{hc} + \mathbf{b}_c)
+\]
+
+\subsubsection{2. Forget Gate ($F_t$)}
+This gate makes the decision to throw away information from the cell state.
+\[
+\mathbf{F}_t = \sigma(\mathbf{X}_t \mathbf{W}_{xf} + \mathbf{H}_{t-1} \mathbf{W}_{hf} + \mathbf{b}_f)
+\]
+\textit{Example:} If the language model sees "He eats...", it stores the gender "Male". If it later sees "...She says", the Forget Gate detects the new subject and "forgets" the old gender to make space for the new one.
+
+\subsubsection{3. Updating the Memory Cell ($C_t$)}
+We now update the old cell state $\mathbf{C}_{t-1}$ into the new cell state $\mathbf{C}_t$.
+\[
+\mathbf{C}_t = \underbrace{\mathbf{F}_t \odot \mathbf{C}_{t-1}}_{\text{Forget old things}} + \underbrace{\mathbf{I}_t \odot \tilde{\mathbf{C}}_t}_{\text{Add new things}}
+\]
+
+\subsubsection{4. Output Gate ($O_t$) \& Hidden State ($H_t$)}
+Finally, we need to decide what to output as the hidden state $\mathbf{H}_t$. The output will be a filtered version of our cell state.
+\begin{itemize}
+    \item We run a sigmoid layer ($O_t$) which decides what parts of the cell state are relevant \textit{right now}.
+    \item We put the cell state through $\tanh$ (to push the values to be between $-1$ and $1$).
+\end{itemize}
+\[
+\mathbf{O}_t = \sigma(\mathbf{X}_t \mathbf{W}_{xo} + \mathbf{H}_{t-1} \mathbf{W}_{ho} + \mathbf{b}_o)
+\]
+\[
+\mathbf{H}_t = \mathbf{O}_t \odot \tanh(\mathbf{C}_t)
+\]
+\textit{Example:} The cell might contain information about the subject being singular or plural. The Output Gate filters this specific information because it is needed \textit{now} to conjugate the verb correctly.
+
+
+\section{Gated Recurrent Units (GRU)}
+
+While LSTMs are powerful, their four-gate structure is computationally expensive. The \textbf{GRU} (Cho et al., 2014) is a streamlined architecture that achieves comparable performance with fewer parameters by merging the cell state and hidden state into one.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/rnn/gru-3.svg}
+    \caption{The GRU Cell. Note the absence of a separate Cell State $C_t$. The "Reset" and "Update" gates control the flow.}
+    \label{fig:gru_cell}
+\end{figure}
+
+\subsection{Key Simplifications}
+The GRU reduces complexity by:
+\begin{enumerate}
+    \item Merging the \textbf{Input} and \textbf{Forget} gates into a single \textbf{Update Gate} ($\mathbf{Z}_t$).
+    \item Merging the \textbf{Cell State} and \textbf{Hidden State} into a single state $\mathbf{H}_t$.
+\end{enumerate}
+
+\subsection{The Gates}
+The GRU uses two gates acting on the input $\mathbf{X}_t$ and previous state $\mathbf{H}_{t-1}$:
+\begin{itemize}
+    \item \textbf{Reset Gate ($\mathbf{R}_t$):} Controls how much of the past state should be ignored when computing the \textit{new candidate} memory. (Short-term focus).
+    \item \textbf{Update Gate ($\mathbf{Z}_t$):} Controls how much of the \textit{old state} should be carried over to the future. (Long-term focus).
+\end{itemize}
+
+\subsection{Equations and Logic}
+
+\subsubsection{1. The Reset Mechanism}
+First, we compute the gates and the \textbf{Candidate Hidden State} ($\tilde{\mathbf{H}}_t$). Crucially, the Reset Gate $\mathbf{R}_t$ is applied \textit{inside} the calculation of the candidate:
+\[
+\tilde{\mathbf{H}}_t = \tanh(\mathbf{X}_t \mathbf{W}_{xh} + (\mathbf{R}_t \odot \mathbf{H}_{t-1}) \mathbf{W}_{hh} + \mathbf{b}_h)
+\]
+\textit{Intuition:} If $\mathbf{R}_t \approx 0$, the term $(\mathbf{R}_t \odot \mathbf{H}_{t-1})$ becomes zero. The candidate $\tilde{\mathbf{H}}_t$ acts as if it is reading the first word of a sentence, ignoring previous context.
+
+\subsubsection{2. The Update Mechanism (Convex Combination)}
+The final state $\mathbf{H}_t$ is a linear interpolation between the previous state $\mathbf{H}_{t-1}$ and the new candidate $\tilde{\mathbf{H}}_t$, weighted by the Update Gate $\mathbf{Z}_t$:
+\[
+\mathbf{H}_t = \mathbf{Z}_t \odot \mathbf{H}_{t-1} + (1 - \mathbf{Z}_t) \odot \tilde{\mathbf{H}}_t
+\]
+\textit{Intuition:}
+\begin{itemize}
+    \item If $\mathbf{Z}_t \approx 1$: \textbf{Copy Mode.} The model ignores the current input and copies the old memory ($\mathbf{H}_t \approx \mathbf{H}_{t-1}$). This solves vanishing gradients by creating a skip-connection through time.
+    \item If $\mathbf{Z}_t \approx 0$: \textbf{Overwrite Mode.} The model ignores the old memory and replaces it with the new prediction ($\mathbf{H}_t \approx \tilde{\mathbf{H}}_t$).
+\end{itemize}
+
+\section{Deep Recurrent Neural Networks}
+
+Just as standard CNNs benefit from depth, RNNs can be stacked.
+
+\subsection{Architecture}
+In a deep RNN with $L$ layers, the hidden state of layer $l$ at time $t$, denoted $\mathbf{H}_t^{(l)}$, uses two inputs:
+\begin{enumerate}
+    \item The hidden state of the \textit{same} layer from the previous time step: $\mathbf{H}_{t-1}^{(l)}$.
+    \item The hidden state of the \textit{previous} layer at the current time step: $\mathbf{H}_t^{(l-1)}$.
+\end{enumerate}
+\[
+\mathbf{H}_t^{(l)} = \phi(\mathbf{H}_t^{(l-1)} \mathbf{W}_{xh}^{(l)} + \mathbf{H}_{t-1}^{(l)} \mathbf{W}_{hh}^{(l)} + \mathbf{b}_h^{(l)})
+\]
+This allows the network to learn hierarchical temporal representations.
+
+\section{Bidirectional RNNs}
+
+In many sequence tasks (like translating a sentence or filling in a missing word), the context comes from both the past and the future. Reading "I am \_\_\_\_ hungry" requires knowing the word "hungry" (future) to fill in "very".
+
+\subsection{Mechanism}
+A Bidirectional RNN consists of two separate hidden layers:
+\begin{itemize}
+    \item \textbf{Forward Layer ($\overrightarrow{\mathbf{H}}_t$):} Processes the sequence from $1$ to $T$.
+    \item \textbf{Backward Layer ($\overleftarrow{\mathbf{H}}_t$):} Processes the sequence from $T$ to $1$.
+\end{itemize}
+The final representation at time $t$ is the \textbf{concatenation} of these two vectors:
+\[
+\mathbf{H}_t = [\overrightarrow{\mathbf{H}}_t, \overleftarrow{\mathbf{H}}_t]
+\]
+\textbf{Note:} Bidirectional RNNs cannot be used for autoregressive tasks (predicting the future) during inference, because the backward layer would require knowing the future. They are primarily used for encoding entire sequences (like translation source sentences).
+
+\section{Encoder-Decoder Architecture}
+
+Standard neural networks (like CNNs or standard RNNs) generally expect inputs and outputs to have fixed or matching dimensions. This is a problem for tasks like \textbf{Machine Translation}, where the input (e.g., a 5-word French sentence) and the output (e.g., a 7-word English sentence) have different lengths and no one-to-one correspondence.
+
+The \textbf{Encoder-Decoder} architecture solves this by breaking the model into two independent components connected by a shared interface.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.8\textwidth]{Images/rnn/encoder-decoder.svg}
+    \caption{The General Encoder-Decoder Framework. The Encoder compresses input into context $\mathbf{c}$, and the Decoder expands context $\mathbf{c}$ into output.}
+    \label{fig:encoder_decoder_general}
+\end{figure}
+
+\subsection{The General Concept}
+\begin{itemize}
+    \item \textbf{The Encoder:} Its job is "Reading". It accepts an input sequence $\mathbf{x} = \{x_1, \dots, x_T\}$ of varying length and compresses the relevant information into a fixed-length \textbf{Context Variable} $\mathbf{c}$.
+    \item \textbf{The Bottleneck:} The variable $\mathbf{c}$ is a bottleneck. It must capture the "meaning" or "state" of the entire input sequence because the Decoder will never see the raw input $\mathbf{x}$ again.
+    \item \textbf{The Decoder:} Its job is "Writing". It takes the context $\mathbf{c}$ and generates the output sequence $\mathbf{y} = \{y_1, \dots, y_{T'}\}$, token by token. Crucially, the length $T'$ is determined by the Decoder, not the Encoder.
+\end{itemize}
+
+\section{Sequence-to-Sequence (Seq2Seq)}
+
+The \textbf{Seq2Seq} model (Sutskever et al., 2014) is the specific implementation of the Encoder-Decoder architecture using Recurrent Neural Networks (RNNs).
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.8\textwidth]{Images/rnn/seq2seq.svg}
+    \caption{Seq2Seq with RNNs. The final hidden state of the Encoder becomes the initial hidden state of the Decoder.}
+    \label{fig:seq2seq_rnn}
+\end{figure}
+
+\subsection{1. The Encoder}
+The encoder is a standard RNN (or LSTM/GRU). It processes the input sequence one token at a time.
+\[
+\mathbf{h}_t = \text{RNN}_{\text{enc}}(\mathbf{x}_t, \mathbf{h}_{t-1})
+\]
+After processing the final input token $x_T$, we obtain the final hidden state $\mathbf{h}_T$.
+In the simplest Seq2Seq models, this final state is the context variable: $\mathbf{c} = \mathbf{h}_T$.
+
+\subsection{2. The Decoder (Autoregressive Generation)}
+The decoder is another RNN that is trained to predict the next token $y_t$ given the previous token $y_{t-1}$ and its internal state.
+
+\textbf{Initialization:} The decoder's initial hidden state $\mathbf{s}_0$ is initialized using the context variable $\mathbf{c}$ (e.g., $\mathbf{s}_0 = \mathbf{c}$). This transfers the "thought" from Encoder to Decoder.
+
+\textbf{Step-by-Step Update:}
+At time step $t$, the decoder updates its state $\mathbf{s}_t$ and outputs a probability distribution $P(y_t)$:
+\[
+\mathbf{s}_t = \text{RNN}_{\text{dec}}(y_{t-1}, \mathbf{s}_{t-1}, \mathbf{c})
+\]
+\[
+P(y_t) = \text{Softmax}(\mathbf{s}_t \mathbf{W}_{out} + \mathbf{b})
+\]
+\textbf{Note:} During training, we feed the \textit{correct} previous word ($y_{t-1}$) as input (Teacher Forcing). During inference, we feed the model's \textit{own predicted} previous word.
+
+\section{Inference: Beam Search}
+
+Once the model is trained, how do we generate the best translation? We want to find the sequence $\mathbf{y}$ that maximizes the probability $P(\mathbf{y} \mid \mathbf{x})$.
+
+\subsection{The Problem with Greedy Search}
+The simplest approach is \textbf{Greedy Search}: at every step, pick the single token with the highest probability.
+\begin{itemize}
+    \item \textit{Example:} Step 1 predicts "The" (40\%). Step 2 predicts "cat" (30\%).
+    \item \textbf{Flaw:} This is short-sighted. Picking the "best" word right now might lead to a dead-end later where all subsequent words have very low probability. Ideally, we might accept a slightly lower probability word now (e.g., "A") if it enables a much higher probability sentence overall.
+\end{itemize}
+
+\subsection{Beam Search Strategy}
+\textbf{Beam Search} is a heuristic search algorithm that explores the graph of possible sentences more broadly than Greedy Search but more efficiently than checking every possible sentence (which is exponential).
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.8\textwidth]{Images/rnn/beam-search.svg}
+    \caption{Beam Search with beam width $k=2$. At each step, we keep the top 2 most likely sequences (paths) and expand only those.}
+    \label{fig:beam_search}
+\end{figure}
+
+\textbf{The Algorithm (Beam Width $k$):}
+\begin{enumerate}
+    \item \textbf{Step 1:} Run the Decoder for the first step. Select the top $k$ most likely first words (candidates).
+    \item \textbf{Step 2:} For each of the $k$ candidates, run the Decoder to predict the \textit{next} word. This creates $k \times |V|$ new paths (where $|V|$ is vocabulary size).
+    \item \textbf{Pruning:} Calculate the total probability (product of probabilities) for all these new paths. Keep only the top $k$ \textbf{full sequences} found so far. Discard the rest.
+    \item \textbf{Repeat:} Continue this process until the decoder generates an $<$EOS$>$ (End of Sentence) token for a candidate.
+\end{enumerate}
+
+\begin{itemize}
+    \item If $k=1$, Beam Search is identical to Greedy Search.
+    \item Typical values for $k$ are 5 to 10.
+    \item It allows the model to recover from early mistakes by keeping alternative hypotheses alive.
+\end{itemize}

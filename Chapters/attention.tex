@@ -1,0 +1,214 @@
+\chapter{Attention Mechanism}
+
+\section{The Motivation: Breaking the Bottleneck}
+
+In the Encoder-Decoder architectures we studied previously (Seq2Seq), the entire input sequence (whether it's a 5-word sentence or a 100-word paragraph) must be compressed into a \textbf{single fixed-length vector} $\mathbf{c}$ (the final hidden state).
+
+\begin{itemize}
+    \item \textbf{The Bottleneck:} This vector $\mathbf{c}$ is a bottleneck. It is mathematically difficult for a single vector to preserve all the fine-grained details of the beginning of a long sequence.
+    \item \textbf{The Human Analogy:} This is like trying to translate a book by reading the whole chapter, closing the book, and then trying to write the translation from memory. You will forget details.
+    \item \textbf{The Solution (Attention):} Instead of closing the book, \textbf{Attention} allows the model to keep the book open. At every word it writes (decodes), it can look back ("attend") to the specific parts of the source text that are relevant right now.
+\end{itemize}
+
+\section{The Core Intuition: Weighted Average}
+
+Before diving into Queries and Keys, let's understand the output. Attention is fundamentally a mechanism of \textbf{dynamic weighting}.
+
+Imagine the Encoder produces a set of hidden states for the input sentence "Hello world": $\mathbf{h}_{Hello}$ and $\mathbf{h}_{world}$.
+\begin{itemize}
+    \item When the Decoder wants to predict the first word ("Ciao"), it needs to focus on "Hello".
+    \item The Attention mechanism calculates a \textbf{Context Vector} that is a weighted sum:
+    \[
+    \mathbf{c} = 0.99 \cdot \mathbf{h}_{Hello} + 0.01 \cdot \mathbf{h}_{world}
+    \]
+    \item When the Decoder predicts the second word ("Mondo"), the weights shift dynamically:
+    \[
+    \mathbf{c} = 0.01 \cdot \mathbf{h}_{Hello} + 0.99 \cdot \mathbf{h}_{world}
+    \]
+\end{itemize}
+The "Attention Score" is simply the number (0.99 or 0.01) that tells us how relevant an input is to the current output.
+
+\section{Queries, Keys, and Values (Q, K, V)}
+
+To calculate these weights systematically, we use the concepts of Query, Key, and Value. This is the part that often feels abstract. Let's make it concrete using the "Translation" example.\footnote{For a visualized explanation of these concepts, see this excellent video: \url{https://www.youtube.com/watch?v=KMHkbXzHn7s}}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/attention/qkv.svg}
+    \caption{The Database Analogy. The Query is matched against Keys to compute weights, which are then used to sum the Values.}
+    \label{fig:qkv}
+\end{figure}
+
+\subsection{1. The Query ($\mathbf{q}$): "What do I need?"}
+The Query represents the \textbf{current state of the Decoder}.
+\begin{itemize}
+    \item It is the vector that asks the question.
+    \item \textit{Example:} The Decoder has just generated "Ciao". Its hidden state ($\mathbf{q}$) represents the concept: "I have just said 'Hello', what is the subject of the sentence?"
+\end{itemize}
+
+\subsection{2. The Key ($\mathbf{k}$): "What defines this input?"}
+The Keys represent the \textbf{Encoder states} serving as labels/addresses.
+\begin{itemize}
+    \item Every word in the input ("Hello", "World") has a Key vector.
+    \item The Key is used \textit{only} for comparison. It answers: "Does this input match the Query?"
+\end{itemize}
+
+\subsection{3. The Value ($\mathbf{v}$): "What is the content?"}
+The Values are also the \textbf{Encoder states}, but they represent the actual content we want to extract.
+\begin{itemize}
+    \item Once we decide a word is relevant (Key matches Query), we take its Value to build our context vector.
+    \item \textit{Note:} In many simple models, Key and Value are the same vector (the hidden state $\mathbf{h}$), but conceptually they serve different roles (Address vs. Payload).
+\end{itemize}
+
+\section{The Mathematical Steps}
+
+The Attention mechanism is a 3-step process performed at every single decoding step.
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.7\textwidth]{Images/attention/attention-output.svg}
+    \caption{Computing the output of attention pooling as a weighted average of values, where weights are computed with the attention scoring function a and the softmax operation.}
+    \label{fig:attention_output}
+\end{figure}
+
+\subsection{Step 1: Alignment Scores (Compatibility)}
+We first measure the similarity between the current Query $\mathbf{q}$ and \textit{every} Key $\mathbf{k}_i$ in the input sequence.
+We use a scoring function $a$:
+\[
+e_i = a(\mathbf{q}, \mathbf{k}_i)
+\]
+\begin{itemize}
+    \item $e_i$ is a raw scalar score (energy). High score = High relevance.
+    \item The function $a$ can be a simple Dot Product or a small Neural Network (we will discuss specific functions in the next chapter).
+\end{itemize}
+
+\subsection{Step 2: Attention Weights (The Distribution)}
+The raw scores $e_i$ can be any real number (negative, positive, large). We need them to be probabilities that sum to 1 so we can perform a weighted average. We apply the \textbf{Softmax} function:
+\[
+\alpha_i = \text{softmax}(e_i) = \frac{\exp(e_i)}{\sum_{j} \exp(e_j)}
+\]
+Here, $\alpha_i$ is the \textbf{Attention Weight}. It tells us exactly how much "attention" to pay to input $i$.
+
+\subsection{Step 3: The Context Vector (Weighted Sum)}
+Finally, we compute the context vector $\mathbf{c}$ by summing the Values $\mathbf{v}_i$, weighted by $\alpha_i$:
+\[
+\mathbf{c} = \sum_{i} \alpha_i \mathbf{v}_i
+\]
+This vector $\mathbf{c}$ contains the relevant information from the input sequence, tailored specifically for the current decoding step. It is then fed into the decoder to predict the next word.
+
+
+\section{Attention Pooling}
+
+We can formalize this selection process mathematically.
+
+\subsection{Nadaraya-Watson Kernel Regression}
+Given a query $x$ (scalar) and data pairs $(x_i, y_i)$, we want to estimate $y$. The Nadaraya-Watson estimator computes the output as a weighted average:
+\[
+f(x) = \sum_{i=1}^n \frac{K(x - x_i)}{\sum_{j=1}^n K(x - x_j)} y_i
+\]
+Here, $K$ is a \textbf{Kernel}. As highlighted in your notes, in this context, \textbf{a kernel is simply a similarity function}. It measures how close the query $x$ is to the key $x_i$.
+\begin{itemize}
+    \item If $x$ is very close to $x_i$, the kernel outputs a high value (large weight).
+    \item If $x$ is far from $x_i$, the kernel outputs near zero (ignore $y_i$).
+\end{itemize}
+
+\subsection{Attention Scoring Functions}
+In deep learning, we replace the fixed mathematical kernel with a learnable function $a(\mathbf{q}, \mathbf{k})$. The attention weights $\alpha$ are computed by applying a \textbf{Softmax} over the scores:
+\[
+\alpha(\mathbf{q}, \mathbf{k}_i) = \text{softmax}(a(\mathbf{q}, \mathbf{k}_i)) = \frac{\exp(a(\mathbf{q}, \mathbf{k}_i))}{\sum_j \exp(a(\mathbf{q}, \mathbf{k}_j))}
+\]
+The final output is $\sum_i \alpha(\mathbf{q}, \mathbf{k}_i) \mathbf{v}_i$.
+
+We use two main types of scoring functions:
+
+\subsubsection{1. Additive Attention (Bahdanau)}
+Used when query and key vectors have different lengths. We concatenate them (or add them after linear projection) and pass them through a Tanh activation and a single linear layer $\mathbf{w}_v$:
+\[
+a(\mathbf{q}, \mathbf{k}) = \mathbf{w}_v^\top \tanh(\mathbf{W}_q \mathbf{q} + \mathbf{W}_k \mathbf{k})
+\]
+
+\subsubsection{2. Scaled Dot-Product Attention}
+
+More efficient computationally. It assumes queries and keys have the same dimension $d$. We simply take the dot product:
+\[
+a(\mathbf{q}, \mathbf{k}) = \frac{\mathbf{q}^\top \mathbf{k}}{\sqrt{d}}
+\]
+\textbf{Scaling by $1/\sqrt{d}$:} As highlighted, we divide by the square root of the dimension. Without this, for large $d$, the dot product can become very large. This pushes the Softmax function into regions where gradients are extremely small (vanishing gradients), killing the learning process.
+
+\section{The Bahdanau Attention Mechanism}
+
+This was the breakthrough architecture for Seq2Seq learning.
+
+\subsection{Context Variable per Step}
+In standard Seq2Seq, the decoder relies on a single static context vector $\mathbf{c}$ (the last encoder state).
+In Bahdanau Attention, the context variable $\mathbf{c}_t$ is recomputed at \textbf{every decoding time step} $t'$.
+\begin{enumerate}
+    \item \textbf{Query:} The decoder's hidden state from the \textit{previous} step $\mathbf{s}_{t'-1}$.
+    \item \textbf{Keys/Values:} The encoder hidden states $\mathbf{h}_1, \dots, \mathbf{h}_T$.
+    \item \textbf{Score:} We calculate how well $\mathbf{s}_{t'-1}$ aligns with each encoder state $\mathbf{h}_i$.
+    \item \textbf{Update:} The weighted sum becomes the new context $\mathbf{c}_{t'}$, which is fed into the decoder to generate the next word.
+\end{enumerate}
+This allows the model to "align" translation: when generating the 3rd word in English, it focuses specifically on the 3rd word of the French source.
+
+\section{Multi-Head Attention}
+
+
+
+Instead of having a single attention mechanism that focuses on one thing, we want the model to be able to focus on multiple aspects of the input simultaneously (e.g., one head focuses on grammar, another on semantic relationship, another on punctuation).
+
+\subsection{Mechanism}
+We project the queries, keys, and values into $h$ different subspaces using learnable linear projections. We then perform attention independently in each subspace (Head).
+\[
+\text{Head}_i = \text{Attention}(\mathbf{Q}\mathbf{W}_i^Q, \mathbf{K}\mathbf{W}_i^K, \mathbf{V}\mathbf{W}_i^V)
+\]
+Finally, we concatenate the outputs of all heads and project them back to the original dimension with a final matrix $\mathbf{W}^O$.
+\begin{itemize}
+    \item This allows the model to capture diverse dependencies in parallel.
+\end{itemize}
+
+\section{Self-Attention and Positional Encoding}
+
+\subsection{Self-Attention}
+So far, queries came from the decoder and keys/values from the encoder. In \textbf{Self-Attention}, the Queries, Keys, and Values all come from the \textbf{same} source (e.g., the input sentence attending to itself).
+\begin{itemize}
+    \item Every word in the sentence "looks at" every other word to understand context (e.g., "bank" looks at "river" to know it's not a financial bank).
+    \item \textbf{Comparison:}
+    \begin{itemize}
+        \item \textbf{CNNs:} Local receptive field. Fast (parallelizable).
+        \item \textbf{RNNs:} Global receptive field (eventually), but sequential (slow, can't parallelize).
+        \item \textbf{Self-Attention:} Global receptive field ($O(1)$ path length). Highly parallelizable. Computationally expensive if sequence length $n$ is huge ($n^2$ complexity).
+    \end{itemize}
+\end{itemize}
+
+\subsection{Positional Encoding}
+Self-attention is \textbf{permutation invariant}. If we shuffle the words in the input, the attention outputs would be identical (just shuffled). The model has no inherent concept of "order" or "sequence".
+
+To fix this, we \textbf{inject} position information by adding a fixed vector to each input embedding:
+\[
+\mathbf{x}_i + \mathbf{p}_i
+\]
+\begin{itemize}
+    \item $\mathbf{p}_i$ is the positional encoding vector for position $i$.
+    \item We typically use Sine and Cosine functions of different frequencies. This allows the model to easily learn relative positions (linear functions can map $PE_{pos}$ to $PE_{pos+k}$).
+\end{itemize}
+
+\section{The Transformer Architecture}
+
+\begin{figure}[h]
+    \centering
+    \includesvg[width=0.5\textwidth]{Images/attention/transformer.svg}
+    \caption{The transformer architecture.}
+    \label{fig:transformer}
+\end{figure}
+
+The Transformer (2017) discards RNNs entirely, relying solely on Attention and MLPs.
+
+\subsection{Encoder-Decoder Structure}
+\begin{itemize}
+    \item \textbf{Encoder:} A stack of blocks. Each block has a \textbf{Multi-Head Self-Attention} layer followed by a \textbf{Position-wise Feed-Forward Network} (MLP). Residual connections and Layer Normalization are used around each sub-layer.
+    \item \textbf{Decoder:} Similar to the encoder, but with two attention layers per block:
+    \begin{enumerate}
+        \item \textbf{Masked Self-Attention:} Attends to the decoder's own past outputs. We "mask" future positions (set attention scores to $-\infty$) so the model can't cheat by looking at words it hasn't predicted yet.
+        \item \textbf{Encoder-Decoder Attention:} Queries come from the decoder, Keys/Values come from the Encoder stack.
+    \end{enumerate}
+\end{itemize}

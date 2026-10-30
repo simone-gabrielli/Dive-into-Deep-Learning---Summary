@@ -1,0 +1,118 @@
+\chapter{Linear Regression}
+Linear regression is a standard tool for regression problems, where the goal is to predict a numerical value (e.g., house prices) based on a set of features (e.g., area, age). It assumes a linear relationship between input features and the target, possibly corrupted by noise.
+
+\subsection{Basic Model}
+Given a dataset of $n$ examples where each example $\mathbf{x}^{(i)}$ consists of $d$ features, the linear model predicts the target $y$ as a weighted sum of the inputs plus a bias (offset):
+\begin{equation}
+    \hat{y} = \sum_{j=1}^d w_j x_j + b = \mathbf{w}^\top \mathbf{x} + b
+\end{equation}
+where $\mathbf{w} \in \mathbb{R}^d$ is the weight vector and $b \in \mathbb{R}$ is the scalar bias. The goal is to find $\mathbf{w}$ and $b$ such that predictions $\hat{y}^{(i)}$ closely match the true labels $y^{(i)}$.
+
+\subsection{Matrix Notation}
+For an entire dataset with design matrix $\mathbf{X} \in \mathbb{R}^{n \times d}$, predictions $\hat{\mathbf{y}} \in \mathbb{R}^n$ are computed via a matrix-vector product with broadcasting for the bias:
+\begin{equation}
+    \hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b
+\end{equation}
+
+\subsection{Loss Function}
+To measure the quality of the model, we use a loss function. The most common choice for regression is the \textbf{Squared Error}, which quantifies the Euclidean distance between predictions and ground truth. For a single example $i$:
+\begin{equation}
+    l^{(i)}(\mathbf{w}, b) = \frac{1}{2} \left(\hat{y}^{(i)} - y^{(i)}\right)^2
+\end{equation}
+The constant $\frac{1}{2}$ is included for mathematical convenience (it cancels out when taking the derivative). The objective is to minimize the average loss over the training set:
+\begin{equation}
+    L(\mathbf{w}, b) = \frac{1}{n} \sum_{i=1}^n l^{(i)}(\mathbf{w}, b) = \frac{1}{n} \sum_{i=1}^n \frac{1}{2} \left(\mathbf{w}^\top \mathbf{x}^{(i)} + b - y^{(i)}\right)^2
+\end{equation}
+
+\subsection{Optimization}
+\subsubsection{Analytic Solution}
+Linear regression is unique because it often admits a closed-form analytic solution. By appending a column of 1s to $\mathbf{X}$ to absorb the bias, the optimal weights $\mathbf{w}^*$ can be found by minimizing $\|\mathbf{y} - \mathbf{X}\mathbf{w}\|^2$:
+\begin{equation}
+    \mathbf{w}^* = (\mathbf{X}^\top \mathbf{X})^{-1}\mathbf{X}^\top \mathbf{y}
+\end{equation}
+This solution is valid only if $\mathbf{X}^\top \mathbf{X}$ is invertible (i.e., full rank).
+
+\subsubsection{Minibatch Stochastic Gradient Descent (SGD)}
+For deep learning models where analytic solutions do not exist, we use iterative optimization. \textbf{Minibatch SGD} is the standard method:
+\begin{enumerate}
+    \item Randomly sample a minibatch $\mathcal{B}$ of examples.
+    \item Compute the gradient of the loss with respect to parameters $\mathbf{w}$ and $b$ on this batch.
+    \item Update parameters by moving them in the direction of the negative gradient:
+    \begin{align}
+        \mathbf{w} &\leftarrow \mathbf{w} - \frac{\eta}{|\mathcal{B}|} \sum_{i \in \mathcal{B}} \partial_{\mathbf{w}} l^{(i)}(\mathbf{w}, b) \\
+        b &\leftarrow b - \frac{\eta}{|\mathcal{B}|} \sum_{i \in \mathcal{B}} \partial_{b} l^{(i)}(\mathbf{w}, b)
+    \end{align}
+    where $\eta$ is the \textbf{learning rate} and $|\mathcal{B}|$ is the batch size.
+\end{enumerate}
+
+\subsection{Probabilistic Interpretation}
+Minimizing the mean squared error is mathematically equivalent to \textbf{Maximum Likelihood Estimation (MLE)} under the assumption that the data is generated with additive Gaussian noise:
+\begin{equation}
+    y = \mathbf{w}^\top \mathbf{x} + b + \epsilon, \quad \text{where } \epsilon \sim \mathcal{N}(0, \sigma^2)
+\end{equation}
+Maximizing the likelihood of the data $P(\mathbf{y}|\mathbf{X})$ involves minimizing the negative log-likelihood, which simplifies to the squared error term $\sum (y^{(i)} - \hat{y}^{(i)})^2$.
+
+\subsection{Neural Network Perspective}
+Linear regression can be viewed as a single-layer neural network (fully connected layer) where every input node is connected to a single output node. The "weights" of the connections correspond to the regression coefficients $\mathbf{w}$, and the "activation" is simply the identity function.
+
+\section{Object-Oriented Design for Implementation}
+To manage complexity, the book introduces a structured object-oriented API used throughout subsequent chapters:
+\begin{itemize}
+    \item \textbf{Module:} The base class for all models. It encapsulates the model architecture (\texttt{net}), the loss function, and the optimization algorithm (\texttt{configure\_optimizers}). It handles forward propagation.
+    \item \textbf{DataModule:} The base class for data handling. It manages data downloading, preprocessing, and provides data loaders (\texttt{train\_dataloader}, \texttt{val\_dataloader}) that yield minibatches.
+    \item \textbf{Trainer:} The class that manages the training loop. It iterates over epochs and batches, calls the model's training step, handles gradient backpropagation, and updates parameters.
+\end{itemize}
+
+\section{Synthetic Data and Vectorization}
+\begin{itemize}
+    \item \textbf{Synthetic Data:} Using generated data where parameters $\mathbf{w}$ and $b$ are known allows us to verify that the optimization algorithm correctly recovers the ground truth.
+    \item \textbf{Vectorization:} Processing whole minibatches simultaneously using optimized linear algebra libraries (like PyTorch) is orders of magnitude faster than iterating with Python \texttt{for}-loops. This leverages SIMD (Single Instruction, Multiple Data) capabilities of modern hardware.
+\end{itemize}
+
+\section{Implementation Methods}
+\subsection{Implementation from Scratch}
+This approach builds every component manually to ensure deep understanding:
+\begin{itemize}
+    \item \textbf{Parameters:} Initialized as tensors with \texttt{requires\_grad=True} (e.g., using random normal distribution for weights).
+    \item \textbf{Model:} Defined explicitly as \texttt{torch.matmul(X, w) + b}.
+    \item \textbf{Loss:} Defined explicitly as \texttt{0.5 * (y\_hat - y)**2}.
+    \item \textbf{Optimizer:} A custom SGD class that manually updates parameters: \texttt{param -= lr * param.grad} and zeroes gradients after each step.
+\end{itemize}
+
+\subsection{Concise Implementation}
+This approach leverages the high-level API of deep learning frameworks for productivity and performance:
+\begin{itemize}
+    \item \textbf{Layers:} Uses pre-defined layers like \texttt{nn.LazyLinear(1)} which automatically handles shape inference and parameter initialization.
+    \item \textbf{Loss:} Uses optimized built-in loss functions like \texttt{nn.MSELoss()}.
+    \item \textbf{Optimizer:} Uses robust built-in optimizers like \texttt{torch.optim.SGD}.
+\end{itemize}
+
+\section{Generalization}
+The core challenge in machine learning is \textbf{generalization}: performing well on unseen data, not just the training data.
+\begin{itemize}
+    \item \textbf{Training vs. Generalization Error:} Training error is the statistic calculated on the dataset used to learn parameters. Generalization error is the expectation of the error on a new dataset drawn from the same distribution.
+    \item \textbf{Overfitting:} Occurs when the model learns specific noise or patterns in the training data that do not apply to new data (low training error, high validation error).
+    \item \textbf{Underfitting:} Occurs when the model is too simple to capture the underlying structure (high error on both training and validation sets).
+    \item \textbf{Model Selection:}
+    \begin{itemize}
+        \item \textbf{Validation Set:} A portion of data held out from training to tune hyperparameters (like learning rate or model complexity).
+        \item \textbf{K-Fold Cross-Validation:} Useful when data is scarce. Data is split into $K$ partitions. The model is trained $K$ times, using each partition once as the validation set while training on the others. The results are averaged to estimate performance.
+    \end{itemize}
+\end{itemize}
+
+\section{Weight Decay ($L_2$ Regularization)}
+Weight decay is a regularization technique used to mitigate overfitting by constraining the model's complexity.
+\begin{itemize}
+    \item \textbf{Concept:} It adds a penalty term to the loss function proportional to the squared $L_2$ norm of the weights.
+    \begin{equation}
+        L(\mathbf{w}, b) + \frac{\lambda}{2} \|\mathbf{w}\|^2
+    \end{equation}
+    where $\lambda$ is the regularization hyperparameter.
+    \item \textbf{Mechanism:} By penalizing large weights, the model is forced to distribute "importance" more evenly across features and avoid relying too heavily on any single feature, which improves generalization.
+    \item \textbf{Gradient Update:} The penalty term modifies the gradient update rule. In SGD, it effectively shrinks the current weight vector by a factor of $(1 - \eta\lambda)$ before subtracting the standard gradient:
+    \begin{equation}
+        \mathbf{w} \leftarrow (1 - \eta\lambda)\mathbf{w} - \frac{\eta}{|\mathcal{B}|} \sum \partial_{\mathbf{w}} l^{(i)}
+    \end{equation}
+    This is why it is called "weight decay".
+    \item \textbf{Implementation:} In frameworks like PyTorch, this is typically handled by the \texttt{weight\_decay} argument in the optimizer constructor, rather than modifying the loss function manually.
+\end{itemize}

@@ -1,0 +1,104 @@
+\chapter{Building Blocks}
+
+\section{Layers and Modules}
+While individual neurons and simple layers are the building blocks of deep learning, modern networks (like ResNet or BERT) consist of hundreds of layers arranged in repeating patterns. To manage this complexity, deep learning frameworks introduce the concept of a \textbf{Module} (or Block).
+
+\subsection{The Module Abstraction}
+A module is a class that represents a single layer, a component consisting of multiple layers, or an entire model. It provides a unified interface for three key functions:
+\begin{enumerate}
+    \item \textbf{Ingest Input:} Accept data arguments in a forward propagation method.
+    \item \textbf{Generate Output:} Return a value (prediction or intermediate state).
+    \item \textbf{Parameter Management:} Store and provide access to learnable parameters.
+    \item \textbf{Gradient Calculation:} Handle backpropagation (typically automated via autograd).
+\end{enumerate}
+
+\subsection{Implementation}
+In PyTorch, the base class is \texttt{nn.Module}. A custom model is defined by subclassing it:
+\begin{itemize}
+    \item \textbf{\texttt{\_\_init\_\_}:} The constructor where sub-modules (layers) are instantiated and parameters are defined. Calls \texttt{super().\_\_init\_\_()} to handle internal bookkeeping.
+    \item \textbf{\texttt{forward}:} Defines the forward pass computation. It connects the layers defined in the constructor. The backward pass is automatically generated based on this dynamic computation graph.
+\end{itemize}
+
+\subsection{Sequential Modules}
+The \texttt{nn.Sequential} class is a special container that chains modules together. It passes the output of one module as the input to the next. It simplifies the definition of standard feed-forward networks.
+
+\section{Parameter Management}
+Managing the millions of parameters in a deep network is critical. We need to access them for initialization, saving/loading, and optimization.
+
+\subsection{Parameter Access}
+Parameters in a module can be accessed by name or index.
+\begin{itemize}
+    \item \textbf{Hierarchical Access:} Since modules can contain other modules, parameters are organized hierarchically. For example, \texttt{net[0].weight} might access the weights of the first layer in a sequential container.
+    \item \textbf{State Dictionary:} The \texttt{net.state\_dict()} method returns a dictionary mapping parameter names (strings) to their values (tensors).
+\end{itemize}
+
+\subsection{Tied Parameters}
+Parameters can be shared across different parts of a network. If the same parameter object is passed into multiple layers, their gradients will be accumulated during backpropagation. This is mathematically equivalent to:
+\begin{equation}
+    \frac{\partial L}{\partial w} = \sum_{i} \frac{\partial L}{\partial f_i} \frac{\partial f_i}{\partial w}
+\end{equation}
+where $f_i$ are the different operations using the shared weight $w$.
+
+\section{Parameter Initialization}
+Deep learning optimization is non-convex, meaning the starting point (initialization) significantly affects convergence and the final solution.
+
+\subsection{Built-in Initialization}
+Frameworks provide standard initialization methods:
+\begin{itemize}
+    \item \textbf{Gaussian (Normal):} $w \sim \mathcal{N}(0, \sigma^2)$.
+    \item \textbf{Uniform:} $w \sim U(a, b)$.
+    \item \textbf{Xavier/Glorot:} Scaled based on input/output dimensions to preserve variance (discussed in Chapter 5).
+    \item \textbf{Constant:} Setting parameters to a specific value (e.g., bias to 0).
+\end{itemize}
+In PyTorch, the \texttt{net.apply(init\_func)} pattern is used to recursively apply an initialization function to all modules in a network.
+
+\section{Lazy Initialization}
+A practical annoyance in defining networks is calculating the input shape of each layer manually.
+\begin{itemize}
+    \item \textbf{Problem:} To define a linear layer \texttt{nn.Linear(in, out)}, one must know the exact input dimension \texttt{in}, which depends on the output of the previous layer.
+    \item \textbf{Solution (Lazy):} Frameworks allow "lazy" layers (e.g., \texttt{nn.LazyLinear}) where the input dimension is inferred automatically during the first forward pass. The framework performs a dry run to determine shapes and then initializes the parameters.
+\end{itemize}
+
+\section{Custom Layers}
+Deep learning frameworks allow the creation of layers that do not exist in the standard library.
+
+\subsection{Layers without Parameters}
+Simple transformations (e.g., centering data, finding the mean) can be implemented as modules that perform tensor operations in the \texttt{forward} method without maintaining any state.
+
+\subsection{Layers with Parameters}
+To define a layer with learnable weights:
+\begin{itemize}
+    \item Use the \texttt{nn.Parameter} class to wrap tensors. This signals to the framework that these tensors are parameters that require gradients.
+    \item These parameters are automatically added to the module's parameter list and will be updated by the optimizer.
+\end{itemize}
+
+\section{File I/O}
+For long-running training jobs, we must save intermediate results (checkpoints) and final models.
+
+\subsection{Loading and Saving Tensors}
+Individual tensors or lists of tensors can be saved to disk using \texttt{torch.save(x, 'filename')} and loaded with \texttt{torch.load}.
+
+\subsection{Saving Models}
+\begin{itemize}
+    \item \textbf{Parameters Only:} The standard practice is to save the \textit{state dictionary} (\texttt{net.state\_dict()}), which contains all the weights and biases but not the model architecture code. This is efficient and flexible.
+    \item \textbf{Loading:} To restore a model, one must first instantiate the architecture in code and then call \texttt{net.load\_state\_dict(torch.load('filename'))}.
+\end{itemize}
+
+\section{GPUs (Graphics Processing Units)}
+Specialized hardware is essential for training deep networks efficiently.
+
+\subsection{Computing Devices}
+Frameworks allow specifying the device for storage and computation: \texttt{cpu} (default) or \texttt{cuda:x} (for the $x$-th NVidia GPU).
+\begin{itemize}
+    \item \textbf{Querying:} \texttt{torch.cuda.device\_count()} checks availability.
+\end{itemize}
+
+\subsection{Tensors and GPUs}
+\begin{itemize}
+    \item \textbf{Storage:} By default, tensors are created on the CPU. The \texttt{.to(device)} or \texttt{.cuda(i)} methods copy the tensor to the specified GPU memory.
+    \item \textbf{Operations:} Operations require all input tensors to be on the \textbf{same device}. Adding a CPU tensor to a GPU tensor will raise a runtime error.
+    \item \textbf{Efficiency:} Transferring data between CPU and GPU is slow (bottleneck). It is best to move data to the GPU once and perform many operations there before moving the result back.
+\end{itemize}
+
+\subsection{Neural Networks on GPUs}
+Entire models can be moved to the GPU using \texttt{net.to(device)}. This recursively moves all parameters (weights and biases) of the model to the specified device. The input data must also be moved to the same device before the forward pass.

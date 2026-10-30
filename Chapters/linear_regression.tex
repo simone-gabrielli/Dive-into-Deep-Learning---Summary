@@ -1,0 +1,176 @@
+\chapter{Linear Regression}
+
+\section{Linear Regression Basics}
+
+Linear regression is the standard tool for regression problems (predicting a numerical value, such as price or temperature).
+
+\subsection{Basic Model and Affine Transformation}
+The goal of linear regression is to predict a real-valued label $y$ given a feature vector $\mathbf{x} \in \mathbb{R}^d$. We make two simple assumptions: the relationship between the features $x$ and the target $y$ is linear, and the noise is well-behaved (gaussian noise).
+
+The model is defined as an \textbf{affine transformation} of the input features:
+\begin{equation}
+    \hat{y} = \mathbf{w}^\top \mathbf{x} + b
+\end{equation}
+\begin{itemize}
+    \item $\mathbf{w} \in \mathbb{R}^d$: The \textbf{weight} vector. Each weight $w_i$ determines the influence of feature $x_i$.
+    \item $b \in \mathbb{R}$: The \textbf{bias} (also called offset or intercept). This allows the model to predict a non-zero value even when all features are zero.
+    \item $\hat{y}$: The predicted value.
+\end{itemize}
+
+\paragraph{Analogy:} Think of a contractor estimating a renovation price. The \textbf{bias} ($b$) is the flat fee just for showing up. The \textbf{weights} ($\mathbf{w}$) are the hourly rates or material costs, and the \textbf{features} ($\mathbf{x}$) are the number of hours worked or units of material used.
+
+\subsection{Matrix Notation}
+When processing a dataset of $n$ examples, it is computationally inefficient to loop over them one by one. Instead, we use linear algebra to compute predictions for the entire batch simultaneously.
+
+We stack the input examples into a design matrix $\mathbf{X} \in \mathbb{R}^{n \times d}$, where each row is an example and each column is a feature. The prediction for the entire dataset is:
+\begin{equation}
+    \hat{\mathbf{y}} = \mathbf{X}\mathbf{w} + b
+\end{equation}
+Here, broadcasting is applied to the scalar $b$ (it is added to every element of the resulting vector).
+
+\subsection{Loss Function (Squared Error)}
+To train the model, we need a measure of "fitness"—a number that quantifies how bad our model's predictions are. We use the \textbf{Squared Error Loss}.
+
+For a single example $i$:
+\begin{equation}
+    l^{(i)}(\mathbf{w}, b) = \frac{1}{2} \left( \hat{y}^{(i)} - y^{(i)} \right)^2
+\end{equation}
+\textbf{Note:} The constant $\frac{1}{2}$ is included for mathematical convenience; when we take the derivative of the square, the 2 cancels out the $\frac{1}{2}$, leaving a cleaner gradient expression.
+
+The total objective function is the average loss over all $n$ training examples:
+\begin{equation}
+    L(\mathbf{w}, b) = \frac{1}{n} \sum_{i=1}^{n} l^{(i)}(\mathbf{w}, b) = \frac{1}{n} \sum_{i=1}^{n} \frac{1}{2} \left( \mathbf{w}^\top \mathbf{x}^{(i)} + b - y^{(i)} \right)^2
+\end{equation}
+
+\subsection{Analytical Solution}
+Unlike complex deep neural networks, linear regression is simple enough that we can find the optimal parameters mathematically without an iterative training loop.
+
+By setting the gradient of the loss with respect to the weights to zero, we derive the \textbf{Normal Equation}:
+\begin{equation}
+    \mathbf{w}^* = (\mathbf{X}^\top \mathbf{X})^{-1} \mathbf{X}^\top \mathbf{y}
+\end{equation}
+This formula provides the optimal weights $\mathbf{w}^*$ directly. However, strictly calculating this requires inverting a matrix, which can be computationally expensive (or unstable) if the number of features is very large.
+
+\subsection{Minibatch Stochastic Gradient Descent}
+
+While the analytical solution (Normal Equation) is useful for small problems, it is computationally impractical for deep learning models with high-dimensional data or massive datasets.
+
+\subsubsection{Gradient Descent}
+The key technique for optimization in deep learning is \textbf{Gradient Descent} .
+\begin{itemize}
+    \item \textbf{Definition:} It consists of iteratively reducing the error by updating the parameters in the direction that incrementally lowers the loss function.
+    \item \textbf{Naive Approach (Batch GD):} We compute the gradient over the \textit{entire} dataset. This is extremely slow and redundant if the data has similar patterns.
+\end{itemize}
+
+\subsubsection{Stochastic Gradient Descent (SGD)}
+The extreme alternative is to update the parameters based on \textbf{only a single example} at a time.
+\begin{itemize}
+    \item \textbf{Pros:} Faster updates.
+    \item \textbf{Cons:} Computationally inefficient. Modern hardware (GPUs) is optimized for matrix-vector multiplications (processing chunks of data), not sequential vector-vector operations. Processing one sample at a time fails to exploit this parallelism.
+\end{itemize}
+
+\subsubsection{Minibatch SGD}
+The standard solution in deep learning is a compromise: \textbf{Minibatch Stochastic Gradient Descent}.
+\begin{itemize}
+    \item \textbf{Strategy:} Rather than taking the full batch or a single sample, we take a \textbf{minibatch} of observations.
+    \item \textbf{Batch Size:} A number typically between 32 and 256, preferably a power of 2 (to align with memory architecture).
+\end{itemize}
+
+\paragraph{The Algorithm Steps:}
+In each iteration $t$:
+\begin{enumerate}
+    \item Randomly sample a minibatch $\mathcal{B}_t$ consisting of a fixed number $|\mathcal{B}|$ of training examples.
+    \item Compute the gradient of the average loss on the minibatch with respect to the parameters.
+    \item Update the parameters by subtracting the gradient scaled by a small positive value $\eta$ (the \textbf{Learning Rate}).
+\end{enumerate}
+
+\paragraph{Update Rule:}
+The mathematical formulation for updating the weights $\mathbf{w}$ and bias $b$ is:
+\begin{equation}
+    (\mathbf{w}, b) \leftarrow (\mathbf{w}, b) - \frac{\eta}{|\mathcal{B}|} \sum_{i \in \mathcal{B}_t} \partial_{(\mathbf{w}, b)} l^{(i)}(\mathbf{w}, b)
+\end{equation}
+\begin{itemize}
+    \item $\eta$: The \textbf{Learning Rate}. It determines the step size. If too large, we overshoot the minimum; if too small, training takes forever.
+    \item $\frac{1}{|\mathcal{B}|}$: We average the gradients over the batch to get a stable estimate of the true gradient.
+\end{itemize}
+
+\paragraph{Analogy:}
+Imagine trying to determine the average height of all adults in a country.
+\begin{itemize}
+    \item \textbf{Batch GD:} You measure \textit{everyone} in the country before calculating the average. (Accurate but takes years).
+    \item \textbf{SGD:} You measure \textit{one person} and update your guess. (Fast, but very noisy; if you pick a basketball player, your estimate jumps up wildly).
+    \item \textbf{Minibatch:} You measure \textit{100 random people}. (Good balance: statistically stable enough to make a good update, but fast enough to repeat many times).
+\end{itemize}
+
+\section{Generalization}
+
+The central challenge in machine learning is not just performing well on data we have seen (training data), but on data we have \textbf{not} seen.
+
+\subsection{Training Error vs. Generalization Error}
+\begin{itemize}
+    \item \textbf{Training Error:} The error the model makes on the dataset used to learn the parameters.
+    \item \textbf{Generalization Error:} The expected error the model would make on an infinite stream of new data drawn from the same underlying distribution.
+\end{itemize}
+
+\paragraph{Analogy:}
+\begin{itemize}
+    \item \textbf{Training Error} is like a student's score on a practice test they have already studied.
+    \item \textbf{Generalization Error} is like the student's score on the actual final exam with questions they haven't seen before.
+\end{itemize}
+
+\subsection{I.I.D. Assumption}
+We typically assume data is drawn \textit{independently and identically distributed} (i.i.d.) from some distribution $P$.
+\begin{itemize}
+    \item \textbf{Independent:} The outcome of one example doesn't affect another (e.g., flipping a coin twice).
+    \item \textbf{Identically Distributed:} The data comes from the same source/process over time.
+\end{itemize}
+
+\subsection{Underfitting vs. Overfitting}
+\begin{itemize}
+    \item \textbf{Underfitting:} The model is too simple to capture the pattern in the data. (e.g., trying to fit a straight line to a curve). Both training and generalization errors are high.
+    \item \textbf{Overfitting:} The model is too complex and starts "memorizing" the noise or specific quirks of the training data rather than the general rule. The training error is low, but the generalization error is high.
+\end{itemize}
+
+\section{Weight Decay (Regularization)}
+
+To combat overfitting, we use \textbf{regularization} techniques. A common technique is \textbf{Weight Decay} (also known as $L_2$ Regularization or Ridge Regression).
+
+\subsection{Hard Constraint vs. Soft Constraint}
+We want to keep the model parameters $\mathbf{w}$ "small" to prevent the model from becoming overly sensitive to individual data points (complexity).
+
+\begin{itemize}
+    \item \textbf{Hard Constraint:} Minimize the Loss $L(\mathbf{w}, b)$ subject to $\|\mathbf{w}\|^2 \leq \theta$.
+    \item \textbf{Soft Constraint (Lagrangian formulation):} Instead of a strict limit, we add a penalty term to the loss function.
+\end{itemize}
+
+\subsection{The Regularized Loss Function}
+We define a new objective function that combines the original loss and a penalty term:
+\begin{equation}
+    L(\mathbf{w}, b) + \frac{\lambda}{2} \|\mathbf{w}\|^2
+\end{equation}
+\begin{itemize}
+    \item $\|\mathbf{w}\|^2$: The $L_2$ norm (squared) of the weight vector.
+    \item $\lambda$: The \textbf{regularization hyperparameter}. If $\lambda = 0$, we have standard linear regression. As $\lambda$ increases, we force the weights closer to zero.
+\end{itemize}
+
+The $L_2$ norm allows for a more uniform distribution of the weights, since it greatly penalizes outliers. $L_1$ norm instead concentrates the weights on a reduced set of features, clearing all the other weights to zero.
+
+\subsection{Update Rule with Decay}
+When we apply Stochastic Gradient Descent (SGD) to this new loss function, the update rule for the weights changes. 
+
+The gradient of the regularized loss is:
+\begin{equation}
+    \frac{\partial}{\partial \mathbf{w}} \left( L(\mathbf{w}, b) + \frac{\lambda}{2} \|\mathbf{w}\|^2 \right) = \frac{\partial L}{\partial \mathbf{w}} + \lambda \mathbf{w}
+\end{equation}
+
+The update step becomes:
+\begin{equation}
+    \mathbf{w} \leftarrow \mathbf{w} - \eta \left( \frac{\partial L}{\partial \mathbf{w}} + \lambda \mathbf{w} \right)
+\end{equation}
+Rearranging terms:
+\begin{equation}
+    \mathbf{w} \leftarrow (1 - \eta \lambda) \mathbf{w} - \eta \frac{\partial L}{\partial \mathbf{w}}
+\end{equation}
+Here, $(1 - \eta \lambda)$ is a multiplicative factor less than 1 (since learning rate $\eta$ and $\lambda$ are positive). 
+
+\paragraph{Interpretation:} In every step, before updating the weights based on the data error, we first shrink the current weights by a fraction. This is why it is called \textbf{Weight Decay}. It continuously pushes the weights towards zero, suppressing unnecessary model complexity.section

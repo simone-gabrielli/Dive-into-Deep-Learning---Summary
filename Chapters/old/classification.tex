@@ -1,0 +1,121 @@
+\chapter{Classification}
+
+\section{Softmax Regression}
+While regression models predict continuous numerical values, classification models predict discrete categories (classes). Softmax regression is the fundamental linear model used for multi-class classification.
+
+\subsection{Classification Basics}
+\begin{itemize}
+    \item \textbf{Problem Formulation:} The goal is to predict a label $y$ from a set of discrete categories $\{1, \dots, q\}$ given inputs $\mathbf{x} \in \mathbb{R}^d$.
+    \item \textbf{One-Hot Encoding:} Categorical labels are represented as vectors. A label $y$ is a vector $\mathbf{y} \in \mathbb{R}^q$ where the $y$-th component is 1 and all others are 0. For example, if categories are \{cat, chicken, dog\}, "cat" is represented as $(1, 0, 0)$.
+    \item \textbf{Network Architecture:} To predict $q$ classes with $d$ input features, the network must have $q$ output units. This requires a weight matrix $\mathbf{W} \in \mathbb{R}^{d \times q}$ and a bias vector $\mathbf{b} \in \mathbb{R}^{1 \times q}$. The output $\mathbf{o}$ (often called \textit{logits}) is an affine transformation:
+    \begin{equation}
+        \mathbf{o} = \mathbf{W}\mathbf{x} + \mathbf{b}
+    \end{equation}
+    This corresponds to a single-layer fully connected neural network where every input is connected to every output.
+\end{itemize}
+
+\subsection{The Softmax Operation}
+The raw outputs $\mathbf{o}$ are arbitrary real numbers, which are difficult to interpret. Ideally, we want the outputs to represent probabilities $P(y=j|\mathbf{x})$. To achieve this, the outputs must be non-negative and sum to 1. The \textbf{softmax function} applies an exponential normalization to the logits:
+\begin{equation}
+    \hat{\mathbf{y}} = \text{softmax}(\mathbf{o}), \quad \text{where } \hat{y}_j = \frac{\exp(o_j)}{\sum_{k=1}^q \exp(o_k)}
+\end{equation}
+Here, $\hat{y}_j$ is the predicted probability that the input belongs to class $j$. The class with the highest probability is chosen as the prediction: $\text{argmax}_j \hat{y}_j = \text{argmax}_j o_j$. Note that the softmax operation preserves the ordering of the logits, so the most likely class does not change.
+
+\subsection{Loss Function: Cross-Entropy}
+To train the model, we employ Maximum Likelihood Estimation (MLE). Minimizing the negative log-likelihood of the true labels is equivalent to minimizing the \textbf{Cross-Entropy Loss}.
+
+\subsubsection{Derivation}
+For a single example with true label vector $\mathbf{y}$ (one-hot) and predicted probability distribution $\hat{\mathbf{y}}$, the loss is:
+\begin{equation}
+    l(\mathbf{y}, \hat{\mathbf{y}}) = - \sum_{j=1}^q y_j \log \hat{y}_j = - \log \hat{y}_{y}
+\end{equation}
+where $y$ is the index of the true class. This loss function heavily penalizes the model when it assigns low probability to the correct class.
+
+\subsubsection{Gradient Calculation}
+One of the reasons softmax regression is so popular is the elegance of its gradient. The gradient of the cross-entropy loss with respect to the logits $\mathbf{o}$ is simply the difference between the predicted probabilities and the one-hot label vector:
+\begin{equation}
+    \partial_{\mathbf{o}} l(\mathbf{y}, \hat{\mathbf{y}}) = \text{softmax}(\mathbf{o}) - \mathbf{y} = \hat{\mathbf{y}} - \mathbf{y}
+\end{equation}
+This means that the gradient is directly proportional to the prediction error. If the model predicts the correct class with probability 1, the gradient is 0; if it predicts 0, the gradient is maximal.
+
+\subsection{Information Theory Basics}
+Understanding classification often involves concepts from information theory:
+\begin{itemize}
+    \item \textbf{Entropy:} Measures the uncertainty or "surprise" inherent in a distribution $P$. High entropy implies a uniform (unpredictable) distribution.
+    \begin{equation}
+        H(P) = \sum_j -P(j) \log P(j)
+    \end{equation}
+    \item \textbf{KL Divergence:} Measures the difference between two distributions $P$ and $Q$. It quantifies the information lost when $Q$ is used to approximate $P$.
+    \begin{equation}
+        D_{KL}(P\|Q) = \sum_j P(j) \log \frac{P(j)}{Q(j)}
+    \end{equation}
+    \item \textbf{Cross-Entropy:} The sum of entropy and KL divergence: $H(P, Q) = H(P) + D_{KL}(P\|Q)$. Since $H(P)$ (the entropy of the true labels) is constant, minimizing cross-entropy is mathematically equivalent to minimizing KL divergence.
+\end{itemize}
+
+\section{Implementation Details}
+\subsection{The Image Classification Dataset (Fashion-MNIST)}
+Standard MNIST digits are considered too simple for modern benchmarks. This book utilizes \textbf{Fashion-MNIST}, a dataset of 28x28 grayscale images of 10 clothing categories (t-shirts, trousers, pullovers, dresses, coats, sandals, shirts, sneakers, bags, ankle boots).
+\begin{itemize}
+    \item \textbf{Structure:} 60,000 training images and 10,000 test images.
+    \item \textbf{Reading Data:} Data is loaded into memory using \texttt{torchvision} and processed via \texttt{DataLoader} which yields minibatches. The inputs are flattened from $28 \times 28$ images to vectors of size 784.
+\end{itemize}
+
+\subsection{Implementation from Scratch}
+\begin{itemize}
+    \item \textbf{Parameters:} Weights $\mathbf{W} \in \mathbb{R}^{784 \times 10}$ are initialized with Gaussian noise ($\mu=0, \sigma=0.01$) and biases $\mathbf{b}$ with zeros. \texttt{requires\_grad=True} is enabled.
+    \item \textbf{Model:} Explicitly defined as $\mathbf{X}\mathbf{W} + \mathbf{b}$ followed by the softmax operation.
+    \item \textbf{Loss:} Implemented manually using array indexing to select the predicted probability of the true class and computing its negative logarithm.
+\end{itemize}
+
+\subsection{Concise Implementation}
+Deep learning frameworks provide high-level APIs to handle numerical stability and boilerplate code.
+\begin{itemize}
+    \item \textbf{Layer Definition:} \texttt{nn.LazyLinear(10)} is used. It automatically infers the input dimension (784) from the data shape during the first forward pass.
+    \item \textbf{Numerical Stability (LogSumExp):} Computing exponentials for softmax can easily cause overflow (producing \texttt{NaN}). Frameworks combine the softmax and cross-entropy calculations into a single function, e.g., \texttt{nn.CrossEntropyLoss}. This allows the use of the "LogSumExp" trick:
+    \begin{equation}
+        \log \left( \frac{\exp(o_j)}{\sum_k \exp(o_k)} \right) = o_j - \log \left( \sum_k \exp(o_k) \right)
+    \end{equation}
+    By subtracting $o_{max} = \max_k o_k$ inside the exponential, we ensure the largest value exponentiated is 0, preventing overflow without changing the result.
+\end{itemize}
+
+\section{Generalization in Classification}
+The fundamental goal is to discover patterns that generalize to unseen data, not just to memorize the training set.
+
+\subsection{The Test Set and Validation}
+\begin{itemize}
+    \item \textbf{Test Set Reuse:} Ideally, a test set is used only once to provide an unbiased estimate of the error rate. Repeatedly evaluating models on the same test set leaks information, turning the test set into a validation set and leading to "adaptive overfitting".
+    \item \textbf{False Discovery:} When evaluating many classifiers on a test set, the probability that at least one appears to perform well purely by chance increases.
+\end{itemize}
+
+\subsection{Statistical Learning Theory}
+This field aims to bound the generalization gap (difference between training and test error).
+\begin{itemize}
+    \item \textbf{VC Dimension:} The Vapnik-Chervonenkis (VC) dimension measures the capacity of a model class. It is defined as the largest number of data points that can be classified with arbitrary binary labels by the model (shattered).
+    \item \textbf{Linear Models:} The VC dimension of linear models in $d$ dimensions is $d+1$.
+    \item \textbf{Bounds:} Vapnik derived bounds stating that with probability $1-\delta$, the generalization gap is bounded by a term proportional to $\sqrt{\frac{VC - \log \delta}{n}}$. While theoretically sound, these bounds are often too loose to explain the practical success of deep neural networks, which generalize well despite having parameters far exceeding the dataset size.
+\end{itemize}
+
+\section{Environment and Distribution Shift}
+Models often fail when deployed because the data distribution changes between training and testing. This is known as distribution shift.
+
+\subsection{Types of Shift}
+\begin{itemize}
+    \item \textbf{Covariate Shift:} The distribution of inputs $P(\mathbf{x})$ changes, but the conditional distribution of labels $P(y|\mathbf{x})$ remains fixed.
+    \begin{itemize}
+        \item \textit{Example:} A model trained on high-quality photos of cats and dogs is tested on cartoons. The concept of "cat" vs "dog" is the same, but the pixel inputs are different.
+    \end{itemize}
+    \item \textbf{Label Shift:} The marginal distribution of labels $P(y)$ changes, but the class-conditional distribution $P(\mathbf{x}|y)$ remains fixed.
+    \begin{itemize}
+        \item \textit{Example:} Predicting diseases. The symptoms ($\mathbf{x}$) caused by a disease ($y$) do not change, but the prevalence of the disease $P(y)$ changes over time (e.g., during a pandemic).
+    \end{itemize}
+    \item \textbf{Concept Shift:} The relationship between input and label $P(y|\mathbf{x})$ changes.
+    \begin{itemize}
+        \item \textit{Example:} The definition of "fashionable" changes over time. Or soft drink names vary by geography ("soda" vs. "pop").
+    \end{itemize}
+\end{itemize}
+
+\subsection{Correction Strategies}
+\begin{itemize}
+    \item \textbf{Importance Weighting:} To correct for covariate shift, examples in the training set are weighted by the ratio $\beta(\mathbf{x}) = \frac{p_{test}(\mathbf{x})}{p_{train}(\mathbf{x})}$. This effectively makes the training distribution look like the test distribution during loss calculation.
+    \item \textbf{Detection:} Shift can be detected by training a classifier to distinguish between training and test data. If this classifier achieves high accuracy, significant shift exists.
+\end{itemize}

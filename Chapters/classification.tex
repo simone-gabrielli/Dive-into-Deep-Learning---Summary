@@ -1,0 +1,236 @@
+\chapter{Classification}
+
+\section{Introduction to Classification}
+
+While regression models predict continuous numerical values (like temperature or price), \textbf{classification} models are designed to predict discrete categories or "classes". 
+
+\subsection{The Classification Problem}
+In a standard classification task, we map an input feature vector $\mathbf{x}$ to a discrete label $y$. 
+\begin{itemize}
+    \item \textbf{Example:} Classifying an image $(28 \times 28 \text{ pixels})$ into one of 10 digits $(0, 1, \dots, 9)$.
+    \item \textbf{One-Hot Encoding:} Since neural networks process numerical data, we cannot simply output the string "cat" or "dog". Instead, we use \textit{one-hot encoding}. For a problem with $d$ classes, the label $y$ is a vector of length $d$ where the correct class index is set to $1$ and all others are $0$.
+    \[
+    y_{cat} = [1, 0, 0]^\top, \quad y_{dog} = [0, 1, 0]^\top, \quad y_{chicken} = [0, 0, 1]^\top
+    \]
+\end{itemize}
+
+\section{Softmax Regression Architecture}
+
+Despite its name, \textbf{Softmax Regression} is a classification algorithm. It is arguably the simplest neural network for classification, consisting of a single linear layer (affine transformation) followed by a specific activation function.
+
+\subsection{Linear Layer}
+For an input $\mathbf{x}$ and a number of classes $q$, the network must produce $q$ distinct outputs. We perform a matrix-vector multiplication to obtain the \textbf{logits} ($\mathbf{o}$):
+\[
+\mathbf{o} = \mathbf{W}\mathbf{x} + \mathbf{b}
+\]
+where $\mathbf{W}$ is a weight matrix and $\mathbf{b}$ is a bias vector. Each output $o_i$ represents the raw "score" or confidence of the network for class $i$, but these values can range from $-\infty$ to $+\infty$.
+
+\subsection{The Softmax Operation}
+To interpret these outputs as probabilities, we need them to satisfy two conditions:
+\begin{enumerate}
+    \item All values must be non-negative.
+    \item All values must sum to 1.
+\end{enumerate}
+These are also the reasons why we use softmax regression and not simple regression: we cannot constrain the output sum to be 1, nor to be non-negative.
+
+We achieve this using the \textbf{softmax function}, which transforms the logits.
+\[
+\hat{\mathbf{y}} = \text{softmax}(\mathbf{o}) \quad \text{where} \quad \hat{y}_j = \frac{\exp(o_j)}{\sum_{k} \exp(o_k)}
+\]
+
+\begin{tcolorbox}[colback=gray!10, title=Analogy: The Voting System]
+Imagine a voting system where different judges give points to a contestant. One judge might give 50 points, another -10. 
+\begin{itemize}
+    \item The raw points are the \textbf{logits}.
+    \item The exponentiation $\exp(\cdot)$ ensures that even negative points become positive (non-negative votes).
+    \item Dividing by the sum normalizes the votes so they represent the \textit{proportion} of total support.
+\end{itemize}
+\end{tcolorbox}
+
+\section{Loss Function: Cross-Entropy}
+
+To optimize the classification model, we need a measure of "fitness" that penalizes the distance between the predicted probability distribution $\hat{\mathbf{y}}$ and the true label distribution $\mathbf{y}$. While Mean Squared Error (MSE) is the standard for regression, \textbf{Cross-Entropy Loss} is the mathematically superior choice for classification.
+
+\subsection{Probabilistic Foundation: Maximum Likelihood}
+The choice of Cross-Entropy is not arbitrary; it is derived from the principle of \textbf{Maximum Likelihood Estimation (MLE)}.
+\begin{itemize}
+    \item If we assume the target data follows a \textbf{Gaussian} distribution (continuous noise), MLE yields the \textbf{Mean Squared Error}.
+    \item If we assume the target data follows a \textbf{Multinomial} distribution (discrete classes like "cat" or "dog"), MLE yields the \textbf{Cross-Entropy Loss}.
+\end{itemize}
+
+Mathematically, maximizing the likelihood of observing the true labels is equivalent to minimizing the negative log-likelihood:
+\begin{equation}
+    l(\mathbf{y}, \hat{\mathbf{y}}) = - \sum_{j=1}^q y_j \log \hat{y}_j
+\end{equation}
+For a hard one-hot label vector $\mathbf{y}$ (where $y_{true}=1$ and others are $0$), this simplifies to:
+\[
+l(\mathbf{y}, \hat{\mathbf{y}}) = -\log \hat{y}_{true}
+\]
+
+\subsection{The Derivative: The "Simple Difference"}
+A common intuition is that learning should be driven by the difference between "what we predicted" and "what happened". Cross-Entropy is specifically designed to generate exactly this signal.
+
+When we compute the gradient of the Cross-Entropy loss with respect to the \textbf{logits} $\mathbf{o}$ (the inputs to the softmax), the derivative simplifies beautifully:
+\begin{equation}
+    \partial_{o_j} l(\mathbf{y}, \hat{\mathbf{y}}) = \text{softmax}(\mathbf{o})_j - y_j = \hat{y}_j - y_j
+\end{equation}
+\textbf{Insight:} The gradient is simply the difference between the predicted probability and the true label.
+\begin{itemize}
+    \item If the model predicts $0.8$ and the truth is $1.0$, the gradient is $-0.2$.
+    \item This provides a stable, linear learning signal that directly corrects the error.
+\end{itemize}
+
+\subsection{Why Not Mean Squared Error (MSE)?}
+One might ask: why not just use MSE ($\sum (\hat{y}_j - y_j)^2$) on the probabilities?
+
+\subsubsection{1. Vanishing Gradients}
+If we use MSE with a Softmax output, the gradient calculation involves the derivative of the softmax function itself, which creates terms like $\hat{y}(1-\hat{y})$.
+\begin{itemize}
+    \item If the model is completely wrong (e.g., predicting $\hat{y} \approx 0$ when $y=1$), the term $\hat{y}(1-\hat{y})$ approaches 0.
+    \item \textbf{Consequence:} The gradient vanishes. The model stops learning precisely when it needs to learn the most (when it is confidently wrong).
+    \item \textbf{Cross-Entropy Solution:} The logarithm in Cross-Entropy perfectly cancels out the exponential in Softmax ($\log(\exp(x)) = x$), removing these saturation regions and ensuring the gradient is always proportional to the error.
+\end{itemize}
+
+\subsubsection{2. Infinite Penalty for Confidence}
+Cross-Entropy imposes a much harsher penalty for confident errors.
+\begin{itemize}
+    \item \textbf{MSE:} The maximum penalty is bounded (max error is $1^2 = 1$). A model can be "lazy" and accept a small penalty for being wrong.
+    \item \textbf{Cross-Entropy:} Since $\lim_{x \to 0} -\log(x) = \infty$, if the model assigns probability $0$ to the correct class, the loss is infinite. This forces the model to never be "certain" about a wrong answer, pushing probability mass towards the correct class more aggressively.
+\end{itemize}
+
+\paragraph{Numerical Example:}
+Consider a scenario where the model is confidently wrong:
+\begin{itemize}
+    \item \textbf{True Label ($y$):} 1
+    \item \textbf{Prediction ($\hat{y}$):} 0.0001 (Model assigns near-zero probability to the truth).
+\end{itemize}
+
+\textbf{Using MSE:} The gradient depends on the slope of the softmax curve, which is flat near 0.
+\[
+\nabla_{MSE} = (\hat{y} - y) \cdot \hat{y}(1 - \hat{y}) \approx (-0.9999) \cdot 0.0001 \approx \mathbf{-0.0001}
+\]
+The gradient is practically zero. The weights will barely move, and the model will stay wrong.
+
+\textbf{Using Cross-Entropy:} The gradient depends only on the raw error.
+\[
+\nabla_{CE} = (\hat{y} - y) = 0.0001 - 1 = \mathbf{-0.9999}
+\]
+The gradient is massive. The weights will receive a strong push to correct the error immediately.
+
+\section{Information Theory Basics}
+
+The concept of cross-entropy comes from Information Theory, a field studying the quantification of information.
+
+\subsection{Entropy}
+Entropy $H(P)$ measures the uncertainty or "surprise" inherent in a distribution $P$.
+\[
+H(P) = \sum_j - P(j) \log P(j)
+\]
+\begin{itemize}
+    \item \textbf{Low Entropy:} A distribution where one event is almost certain to happen (e.g., the sun rising in the East). We are not surprised.
+    \item \textbf{High Entropy:} A uniform distribution where every outcome is equally likely (e.g., a fair die roll). Uncertainty is maximized.
+\end{itemize}
+
+\subsection{KL Divergence}
+The Kullback-Leibler (KL) Divergence, denoted $D_{KL}(P \| Q)$, measures the "distance" between two distributions $P$ and $Q$. In classification training, we try to minimize the divergence between the true distribution of labels (deterministic one-hot) and our predicted distribution.
+
+\section{Generalization in Classification}
+
+A core theme highlighted in this chapter is \textbf{Generalization}: the ability of the model to perform well on unseen data.
+
+\subsection{Training, Test, and Validation Sets}
+\begin{itemize}
+    \item \textbf{Training Set:} Used to calculate gradients and update weights.
+    \item \textbf{Test Set:} Used strictly for evaluation. It must not be used for any decision-making during training to avoid "contaminating" the results.
+    \item \textbf{Validation Set:} A subset used to tune hyperparameters (like learning rate or model architecture) to prevent overfitting to the training set.
+\end{itemize}
+
+\section{Environment and Distribution Shift}
+
+Standard machine learning assumes the data is I.I.D. (Independent and Identically Distributed). However, in the real world, the environment often changes, leading to \textbf{Distribution Shift}.
+
+\subsection{Covariate Shift}
+The distribution of input features $P(\mathbf{x})$ changes, but the relationship between inputs and labels $P(y|\mathbf{x})$ remains the same.
+\begin{itemize}
+    \item \textbf{Example:} You train a face detection system on high-quality stock photos (training data), but deploy it on grainy security camera footage (test data). The concept of a "face" hasn't changed, but the appearance of the pixels ($\mathbf{x}$) has.
+\end{itemize}
+
+\subsection{Label Shift}
+The distribution of labels $P(y)$ changes, but the class-conditional distribution $P(\mathbf{x}|y)$ remains fixed.
+\begin{itemize}
+    \item \textbf{Example:} Diagnosing a disease. During training, you have a balanced dataset (50\% healthy, 50\% sick). During a pandemic, the test population might be 10\% healthy, 90\% sick. The symptoms of the disease haven't changed, but the prevalence of the label has.
+\end{itemize}
+
+\subsection{Concept Shift}
+The very definition of the labels changes, meaning $P(y|\mathbf{x})$ changes.
+\begin{itemize}
+    \item \textbf{Example:} "Fashion" trends. A specific style of clothing might be labeled "cool" in 2010 but "outdated" in 2020. The image $\mathbf{x}$ is identical, but the correct label $y$ has shifted over time.
+\end{itemize}
+
+%\subsection{Real-World Examples of Shift}
+%\begin{itemize}
+%    \item \textbf{Medical Diagnostics:} A model trained on data from a wealthy university hospital might fail when applied to a rural clinic due to differences in patient demographics and equipment.
+%    \item \textbf{Self-Driving Cars:} A car trained in sunny California (clear roads, good visibility) encounters a massive distribution shift when driving in snowy Canada (white roads, obscured sensors).
+%\end{itemize}
+
+\section{Correcting Distribution Shift}
+
+When the training distribution $P_{train}$ differs from the test distribution $P_{test}$, the standard minimization of empirical risk is no longer optimal. To fix this, we use **Importance Weighting**: we assign higher weights to training examples that look like the test data.
+
+\subsection{Correcting Covariate Shift}
+In Covariate Shift, $P(y|\mathbf{x})$ remains fixed, but the input density changes ($P_{train}(\mathbf{x}) \neq P_{test}(\mathbf{x})$).
+
+\subsubsection{The Mathematical Bias Correction}
+We want to minimize the loss on the \textit{test} distribution, but we only have labels for the \textit{training} distribution.
+\[
+E_{\mathbf{x} \sim P_{test}} [l(f(\mathbf{x}), y)] = \int P_{test}(\mathbf{x}) l(f(\mathbf{x}), y) d\mathbf{x}
+\]
+We can rewrite this integral in terms of the training distribution by multiplying and dividing by $P_{train}(\mathbf{x})$:
+\[
+= \int P_{train}(\mathbf{x}) \frac{P_{test}(\mathbf{x})}{P_{train}(\mathbf{x})} l(f(\mathbf{x}), y) d\mathbf{x} = E_{\mathbf{x} \sim P_{train}} \left[ \beta(\mathbf{x}) l(f(\mathbf{x}), y) \right]
+\]
+where $\beta(\mathbf{x}) = \frac{P_{test}(\mathbf{x})}{P_{train}(\mathbf{x})}$ is the **Importance Weight**.
+\begin{itemize}
+    \item During training, we multiply the loss of each example $(\mathbf{x}_i, y_i)$ by $\beta(\mathbf{x}_i)$.
+    \item If a training example $\mathbf{x}_i$ is likely to appear in the test set (high $\beta$), its error matters more.
+\end{itemize}
+
+\subsubsection{Estimating the Weights (Logistic Regression Trick)}
+We cannot compute the densities $P_{test}$ and $P_{train}$ directly (too complex in high dimensions). Instead, we train a binary classifier to distinguish between training data and test data.
+\begin{enumerate}
+    \item Create a combined dataset: assign label $z=1$ to data from the Training set and $z=-1$ to data from the Test set.
+    \item Train a logistic regression model to predict $P(z=1|\mathbf{x})$.
+    \item By Bayes' theorem, the ratio of densities can be computed from the classifier's output probability $h(\mathbf{x})$:
+    \[
+    \beta(\mathbf{x}) = \frac{P(z=-1|\mathbf{x})}{P(z=1|\mathbf{x})} \cdot \frac{P(z=1)}{P(z=-1)}
+    \]
+\end{enumerate}
+
+\subsection{Correcting Label Shift}
+In Label Shift, the class conditional distribution $P(\mathbf{x}|y)$ is fixed, but the marginal label distribution changes ($P_{train}(y) \neq P_{test}(y)$). (e.g., The disease symptoms are constant, but the disease is more common in the test population).
+
+\subsubsection{Weighting by Class}
+Similar to covariate shift, we weight the loss, but this time based on the class label $y$:
+\[
+\beta(y) = \frac{P_{test}(y)}{P_{train}(y)}
+\]
+\begin{itemize}
+    \item $P_{train}(y)$ is trivial to calculate (just count the classes in the training set).
+    \item $P_{test}(y)$ is the problem: we don't have labels for the test set!
+\end{itemize}
+
+\subsubsection{Estimating Test Label Distribution (Confusion Matrix Method)}
+We can estimate $P_{test}(y)$ using the model's predictions on the test set and its known confusion matrix.
+\begin{enumerate}
+    \item Let $\mathbf{C}$ be the confusion matrix calculated on a held-out validation set (from the source distribution). $C_{ij} = P(\hat{y}=i | y=j)$.
+    \item Let $\mathbf{\mu}_{test}$ be the average of the model's predictions (softmax outputs) on the test set.
+    \item The observed distribution of predictions on the test set should be the confusion matrix multiplied by the (unknown) true label distribution:
+    \[
+    \mathbf{\mu}_{test} = \mathbf{C} \cdot P_{test}(\mathbf{y})
+    \]
+    \item If $\mathbf{C}$ is invertible, we can solve for the unknown distribution:
+    \[
+    P_{test}(\mathbf{y}) = \mathbf{C}^{-1} \mathbf{\mu}_{test}
+    \]
+\end{enumerate}
+Once we estimate $P_{test}(\mathbf{y})$, we compute the ratios $\beta(y)$ and re-train (or simply re-weight the existing predictions) to correct the shift.

@@ -1,0 +1,217 @@
+\chapter{Preliminaries}
+
+This chapter consolidates the mathematical, probabilistic, and computational foundations required for advanced deep learning. It merges and systematizes the material presented in the \emph{Preliminaries} chapter and \emph{Appendix A} of \emph{Dive into Deep Learning}, with an emphasis on concepts that recur in modern deep learning theory, optimization, and probabilistic modeling.
+
+\section{Notation and Mathematical Conventions}
+
+Scalars are denoted by lowercase letters (e.g., $x \in \mathbb{R}$), vectors by bold lowercase letters (e.g., $\mathbf{x} \in \mathbb{R}^d$), matrices by bold uppercase letters (e.g., $\mathbf{X} \in \mathbb{R}^{m \times n}$), and higher-order tensors by bold or calligraphic symbols.
+
+The transpose of $\mathbf{X}$ is $\mathbf{X}^\top$. The inverse of a square matrix $\mathbf{X}$ is $\mathbf{X}^{-1}$ when it exists. The identity matrix is $\mathbf{I}$, and the all-zero vector or matrix is $\mathbf{0}$.
+
+Element-wise multiplication is denoted by $\odot$. For vectors or matrices, functions are applied element-wise unless stated otherwise.
+
+Expectation is denoted by $\mathbb{E}[\cdot]$, variance by $\mathrm{Var}[\cdot]$, and covariance by $\mathrm{Cov}[\cdot]$. Gradients of scalar-valued functions with respect to vectors are column vectors by convention.
+
+\section{Linear Algebra}
+
+\subsection{Vectors and Norms}
+
+A vector $\mathbf{x} \in \mathbb{R}^d$ represents a point or direction in $d$-dimensional space. Common norms include:
+\begin{align*}
+\|\mathbf{x}\|_1 &= \sum_i |x_i|, \\
+\|\mathbf{x}\|_2 &= \left(\sum_i x_i^2\right)^{1/2}, \\
+\|\mathbf{x}\|_\infty &= \max_i |x_i|.
+\end{align*}
+
+Norm choice affects geometry and optimization behavior. In deep learning, $\ell_2$ norms are associated with smoothness and Gaussian assumptions, while $\ell_1$ norms promote sparsity.
+
+\subsection{Matrices and Linear Maps}
+
+A matrix $\mathbf{X} \in \mathbb{R}^{m \times n}$ defines a linear transformation from $\mathbb{R}^n$ to $\mathbb{R}^m$. Matrix multiplication corresponds to function composition and is associative but generally non-commutative.
+
+The Frobenius norm is defined as:
+\[
+\|\mathbf{X}\|_F = \sqrt{\sum_{i,j} X_{ij}^2}.
+\]
+
+The trace operator satisfies cyclic permutation invariance:
+\[
+\mathrm{tr}(\mathbf{ABC}) = \mathrm{tr}(\mathbf{BCA}).
+\]
+
+\subsection{Eigenvalues, Eigenvectors, and Spectral Properties}
+
+For a square matrix $\mathbf{A}$, eigenvectors $\mathbf{v} \neq \mathbf{0}$ satisfy:
+\[
+\mathbf{A}\mathbf{v} = \lambda \mathbf{v}.
+\]
+
+Symmetric matrices admit real eigenvalues and an orthonormal eigenbasis. Eigenvalues describe curvature in quadratic forms and stability in optimization dynamics.
+
+\subsection{Singular Value Decomposition}
+
+Any matrix $\mathbf{X} \in \mathbb{R}^{m \times n}$ can be decomposed as:
+\[
+\mathbf{X} = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top,
+\]
+where $\mathbf{U}$ and $\mathbf{V}$ are orthogonal and $\boldsymbol{\Sigma}$ contains singular values.
+
+SVD underlies dimensionality reduction, low-rank approximation, and the analysis of neural network generalization.
+
+\section{Differential Calculus}
+
+\subsection{Gradients and Directional Derivatives}
+
+For $f : \mathbb{R}^d \rightarrow \mathbb{R}$, the gradient is:
+\[
+\nabla f(\mathbf{x}) = \left[\frac{\partial f}{\partial x_1}, \dots, \frac{\partial f}{\partial x_d}\right]^\top.
+\]
+
+The gradient gives the direction of steepest ascent under the Euclidean metric.
+
+\subsection{Jacobians and Hessians}
+
+For vector-valued functions, the Jacobian matrix collects all first-order partial derivatives. The Hessian matrix,
+\[
+\nabla^2 f(\mathbf{x}),
+\]
+contains second-order derivatives and captures local curvature.
+
+Positive semidefinite Hessians characterize convex functions, while indefinite Hessians arise in non-convex deep learning objectives.
+
+\subsection{Chain Rule and Backpropagation}
+
+For composed functions, derivatives propagate via the chain rule. Backpropagation efficiently applies this rule to layered computational graphs, enabling gradient-based learning in deep networks.
+
+\section{Probability Theory}
+
+\subsection{Random Variables and Distributions}
+
+A random variable maps outcomes of a random process to real values. Discrete variables are described by probability mass functions, continuous variables by density functions.
+
+A distribution $p(x)$ fully characterizes uncertainty over $x$.
+
+\subsection{Expectation, Variance, and Covariance}
+
+The expectation of $X$ is:
+\[
+\mathbb{E}[X] = \int x p(x)\,dx \quad \text{or} \quad \sum_x x p(x).
+\]
+
+Variance measures dispersion around the mean:
+\[
+\mathrm{Var}(X) = \mathbb{E}[(X - \mathbb{E}[X])^2].
+\]
+
+Covariance measures linear dependence between variables.
+
+\subsection{Common Probability Distributions}
+
+Frequently used distributions include:
+\begin{itemize}
+\item Bernoulli and categorical distributions for classification
+\item Gaussian distributions for noise, priors, and latent variables
+\item Exponential family distributions, which admit convenient sufficient statistics and gradients
+\end{itemize}
+
+\subsection{Joint, Marginal, and Conditional Distributions}
+
+For variables $X$ and $Y$:
+\[
+p(x) = \int p(x,y)\,dy, \qquad
+p(x|y) = \frac{p(x,y)}{p(y)}.
+\]
+
+Conditional independence assumptions are central to probabilistic graphical models and deep generative models.
+
+\section{Statistical Estimation}
+
+\subsection{Likelihood and Log-Likelihood}
+
+Given data $\mathcal{D} = \{x_1, \dots, x_n\}$ and model $p_\theta(x)$, the likelihood is:
+\[
+\mathcal{L}(\theta) = \prod_{i=1}^n p_\theta(x_i).
+\]
+
+The log-likelihood is:
+\[
+\ell(\theta) = \sum_{i=1}^n \log p_\theta(x_i),
+\]
+and is preferred for numerical stability and optimization.
+
+\subsection{Maximum Likelihood Estimation}
+
+Maximum likelihood estimation (MLE) chooses parameters:
+\[
+\hat{\theta}_{\mathrm{MLE}} = \arg\max_\theta \ell(\theta).
+\]
+
+Many standard loss functions in deep learning (e.g., mean squared error, cross-entropy) arise as negative log-likelihoods under specific distributional assumptions.
+
+\subsection{Maximum A Posteriori Estimation}
+
+With a prior $p(\theta)$, MAP estimation maximizes:
+\[
+\log p(\theta|\mathcal{D}) = \ell(\theta) + \log p(\theta).
+\]
+
+MAP estimation connects Bayesian inference with regularization, where priors correspond to penalty terms.
+
+\subsection{Sampling and Empirical Estimates}
+
+Expectations are often approximated by samples:
+\[
+\mathbb{E}[f(X)] \approx \frac{1}{n} \sum_{i=1}^n f(x_i).
+\]
+
+This principle underlies stochastic gradient methods and Monte Carlo estimation.
+
+\subsection{Law of Large Numbers and Central Limit Theorem}
+
+The law of large numbers guarantees convergence of empirical averages to true expectations. The central limit theorem characterizes fluctuations around this limit and justifies Gaussian approximations in large-sample regimes.
+
+\section{Information Theory}
+
+\subsection{Entropy}
+
+Entropy measures uncertainty:
+\[
+H(X) = -\sum_x p(x)\log p(x).
+\]
+
+\subsection{Cross-Entropy and KL Divergence}
+
+Cross-entropy is:
+\[
+H(p,q) = -\sum_x p(x)\log q(x).
+\]
+
+The Kullback--Leibler divergence:
+\[
+D_{\mathrm{KL}}(p\|q) = \sum_x p(x)\log\frac{p(x)}{q(x)}
+\]
+quantifies discrepancy between distributions and appears in variational inference and regularization.
+
+\section{Optimization Basics}
+
+\subsection{Convexity}
+
+A function is convex if its epigraph is convex. Convex objectives admit global optima, but deep learning objectives are typically non-convex.
+
+\subsection{Gradient-Based Methods}
+
+Iterative optimization follows:
+\[
+\mathbf{x}_{t+1} = \mathbf{x}_t - \eta \nabla f(\mathbf{x}_t),
+\]
+with stochastic variants using noisy gradient estimates.
+
+\section{Numerical Computation and Automatic Differentiation}
+
+Finite-precision arithmetic introduces numerical error. Stable implementations are critical for exponentials, normalization, and deep architectures.
+
+Automatic differentiation computes exact gradients by systematically applying the chain rule, forming the computational backbone of modern deep learning frameworks.
+
+\section{Summary}
+
+This chapter provides the mathematical and statistical foundation for advanced deep learning. Linear algebra defines structure and geometry, calculus enables optimization, probability and statistics support uncertainty and inference, and numerical methods ensure tractable computation.

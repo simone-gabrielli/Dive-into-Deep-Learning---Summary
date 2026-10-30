@@ -1,0 +1,77 @@
+\chapter{Builder's Guide}
+
+\section{Layers and Modules}
+
+While individual neurons and layers are the building blocks of deep learning, complex networks are easier to manage when thought of as \textbf{Modules} (or Blocks). A module could be a single layer, a component consisting of multiple layers, or the entire model itself.
+
+\subsection{The Module Abstraction}
+In modern deep learning frameworks (like PyTorch's \texttt{nn.Module}), a module is a class that provides:
+\begin{itemize}
+    \item \textbf{Parameter storage:} Keeping track of learnable weights and biases.
+    \item \textbf{Forward propagation:} A generic \texttt{forward} function that defines how input transforms to output.
+    \item \textbf{Differentiation:} Automatic calculation of gradients via backpropagation.
+\end{itemize}
+
+This abstraction allows for recursive construction. A "Sequential" module can hold a list of other modules, executing them in order. This allows us to build complex architectures like ResNet (Chapter 8) by treating entire blocks of layers as single components.
+
+\section{Parameter Management}
+
+Once a model is defined, we often need to interact with its parameters directly, whether for debugging, initialization, or saving progress.
+
+\subsection{Access and Manipulation}
+Parameters are typically organized hierarchically. We can access them by name or index.
+\begin{itemize}
+    \item \textbf{Parameter Access:} We can retrieve specific weights (e.g., \texttt{net[0].weight}) to inspect their values or gradients.
+    \item \textbf{Tied Parameters:} It is possible to share parameters between different layers. If two layers share the same parameter object, their gradients are added together during backpropagation. This is useful for specific architectures (like Siamese networks) or simply to save memory.
+\end{itemize}
+
+\section{Parameter Initialization}
+
+Choosing how to set the initial values of weights is a critical step that dictates whether optimization will succeed (as discussed in Chapter 5 regarding numerical stability).
+
+\subsection{Built-in Initialization}
+Frameworks provide standard initialization methods:
+\begin{itemize}
+    \item \textbf{Xavier/Glorot Initialization:} Scales weights based on the number of input and output units to maintain variance.
+    \item \textbf{Constant/Zero Initialization:} Often used for bias terms, but dangerous for weights (leads to symmetry problems).
+\end{itemize}
+
+\subsection{Lazy Initialization}
+In some frameworks, parameters are not created until the first batch of data is passed through the network. This "lazy" approach infers the input shape automatically, removing the need for the user to manually specify input dimensions (e.g., $28 \times 28$) when defining layers.
+
+\section{Custom Layers}
+
+Deep learning often requires operations not found in the standard library.
+
+\subsection{Layers without Parameters}
+A custom layer can simply be a function, such as a centered layer that subtracts the mean from its input. Since there are no weights to update, this is purely a mathematical transformation.
+
+\subsection{Layers with Parameters}
+We can define custom layers that hold learnable weights. By registering these parameters in the module's \texttt{\_\_init\_\_} method, the framework's optimization loop will automatically include them in the training updates.
+
+\section{File I/O}
+
+Training large models can take days or weeks. We must be able to save and load our progress.
+
+\begin{itemize}
+    \item \textbf{Tensors:} We can save individual tensors or lists of tensors to disk.
+    \item \textbf{Model Parameters:} Rather than saving the entire Python object (which can be fragile), we typically save a \textbf{state dictionary}—a mapping from parameter names to their numerical values. To restore a model, we instantiate the architecture code first and then load these values into it.
+\end{itemize}
+
+\section{GPUs and Hardware}
+
+Deep learning performance relies heavily on hardware acceleration.
+
+\subsection{Computing Devices}
+Frameworks distinguish between CPUs (good for sequential logic) and GPUs (specialized for massive parallel matrix operations).
+\begin{itemize}
+    \item By default, tensors are created on the CPU.
+    \item To speed up training, both the model and the data must be moved to the GPU memory.
+\end{itemize}
+
+\subsection{Operation Semantics}
+Operations require all operands to be on the same device.
+\begin{itemize}
+    \item We cannot add a tensor stored on the CPU to a tensor stored on the GPU.
+    \item Data transfer between devices (e.g., CPU $\to$ GPU) is slow compared to computation. Efficient code minimizes these transfers, typically moving data to the GPU once and keeping it there for the entire forward/backward pass.
+\end{itemize}

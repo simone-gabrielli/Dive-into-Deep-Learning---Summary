@@ -1,0 +1,300 @@
+% A LaTeX template for MSc Thesis submissions to 
+% Politecnico di Milano (PoliMi) - School of Industrial and Information Engineering
+%
+% S. Bonetti, A. Gruttadauria, G. Mescolini, A. Zingaro
+% e-mail: template-tesi-ingind@polimi.it
+%
+% Last Revision: October 2021
+%
+% Copyright 2021 Politecnico di Milano, Italy. NC-BY
+
+\documentclass{Configuration_Files/PoliMi3i_thesis}
+
+%------------------------------------------------------------------------------
+%	REQUIRED PACKAGES AND  CONFIGURATIONS
+%------------------------------------------------------------------------------
+
+% CONFIGURATIONS
+\usepackage{parskip} % For paragraph layout
+\usepackage{setspace} % For using single or double spacing
+\usepackage{emptypage} % To insert empty pages
+\usepackage{multicol} % To write in multiple columns (executive summary)
+\setlength\columnsep{15pt} % Column separation in executive summary
+\setlength\parindent{0pt} % Indentation
+\raggedbottom  
+
+% PACKAGES FOR TITLES
+\usepackage{titlesec}
+% \titlespacing{\section}{left spacing}{before spacing}{after spacing}
+\titlespacing{\section}{0pt}{3.3ex}{2ex}
+\titlespacing{\subsection}{0pt}{3.3ex}{1.65ex}
+\titlespacing{\subsubsection}{0pt}{3.3ex}{1ex}
+\usepackage{color}
+
+% PACKAGES FOR LANGUAGE AND FONT
+\usepackage[english]{babel} % The document is in English  
+\usepackage[utf8]{inputenc} % UTF8 encoding
+\usepackage[T1]{fontenc} % Font encoding
+\usepackage[11pt]{moresize} % Big fonts
+
+% PACKAGES FOR IMAGES
+\usepackage{graphicx}
+\usepackage{transparent} % Enables transparent images
+\usepackage{eso-pic} % For the background picture on the title page
+\usepackage{subfig} % Numbered and caption subfigures using \subfloat.
+\usepackage{tikz} % A package for high-quality hand-made figures.
+\usetikzlibrary{}
+\graphicspath{{./Images/}} % Directory of the images
+\usepackage{caption} % Coloured captions
+\usepackage{xcolor} % Coloured captions
+\usepackage{amsthm,thmtools,xcolor} % Coloured "Theorem"
+\usepackage{float}
+
+% STANDARD MATH PACKAGES
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{amssymb}
+\usepackage{amsfonts}
+\usepackage{bm}
+\usepackage[overload]{empheq} % For braced-style systems of equations.
+\usepackage{fix-cm} % To override original LaTeX restrictions on sizes
+
+% PACKAGES FOR TABLES
+\usepackage{tabularx}
+\usepackage{longtable} % Tables that can span several pages
+\usepackage{colortbl}
+
+% PACKAGES FOR ALGORITHMS (PSEUDO-CODE)
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+% PACKAGES FOR REFERENCES & BIBLIOGRAPHY
+\usepackage[colorlinks=true,linkcolor=black,anchorcolor=black,citecolor=black,filecolor=black,menucolor=black,runcolor=black,urlcolor=black]{hyperref} % Adds clickable links at references
+\usepackage{cleveref}
+\usepackage[square, numbers, sort&compress]{natbib} % Square brackets, citing references with numbers, citations sorted by appearance in the text and compressed
+\bibliographystyle{abbrvnat} % You may use a different style adapted to your field
+
+% OTHER PACKAGES
+\usepackage{pdfpages} % To include a pdf file
+\usepackage{afterpage}
+\usepackage{lipsum} % DUMMY PACKAGE
+\usepackage{fancyhdr} % For the headers
+\usepackage{tcolorbox}
+\usepackage{svg}
+\fancyhf{}
+
+% Input of configuration file. Do not change config.tex file unless you really know what you are doing. 
+\input{Configuration_Files/config}
+
+%----------------------------------------------------------------------------
+%	NEW COMMANDS DEFINED
+%----------------------------------------------------------------------------
+
+% EXAMPLES OF NEW COMMANDS
+\newcommand{\bea}{\begin{eqnarray}} % Shortcut for equation arrays
+\newcommand{\eea}{\end{eqnarray}}
+\newcommand{\e}[1]{\times 10^{#1}}  % Powers of 10 notation
+
+%----------------------------------------------------------------------------
+%	ADD YOUR PACKAGES (be careful of package interaction)
+%----------------------------------------------------------------------------
+
+%----------------------------------------------------------------------------
+%	ADD YOUR DEFINITIONS AND COMMANDS (be careful of existing commands)
+%----------------------------------------------------------------------------
+
+%----------------------------------------------------------------------------
+%	BEGIN OF YOUR DOCUMENT
+%----------------------------------------------------------------------------
+
+\begin{document}
+
+\fancypagestyle{plain}{%
+\fancyhf{} % Clear all header and footer fields
+\fancyhead[RO,RE]{\thepage} %RO=right odd, RE=right even
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}}
+
+%----------------------------------------------------------------------------
+%	TITLE PAGE
+%----------------------------------------------------------------------------
+
+\pagestyle{empty} % No page numbers
+\frontmatter % Use roman page numbering style (i, ii, iii, iv...) for the preamble pages
+
+\puttitle{
+	title=Dive into Deep Learning, % Title of the thesis
+ 	name=Simone Gabrielli, % Author Name and Surname
+	course=Xxxxxxx Engineering - Ingegneria Xxxxxxx, % Study Programme (in Italian)
+	ID  = 000000,  % Student ID number (numero di matricola)
+	advisor= Prof. Name Surname, % Supervisor name
+	coadvisor={Name Surname, Name Surname}, % Co-Supervisor name, remove this line if there is none
+	academicyear={20XX-XX},  % Academic Year
+} % These info will be put into your Title page 
+
+%----------------------------------------------------------------------------
+%	PREAMBLE PAGES: ABSTRACT (inglese e italiano), EXECUTIVE SUMMARY
+%----------------------------------------------------------------------------
+\startpreamble
+\setcounter{page}{1} % Set page counter to 1
+
+
+%----------------------------------------------------------------------------
+%	LIST OF CONTENTS/FIGURES/TABLES/SYMBOLS
+%----------------------------------------------------------------------------
+
+% TABLE OF CONTENTS
+\thispagestyle{empty}
+\tableofcontents % Table of contents 
+\thispagestyle{empty}
+\cleardoublepage
+
+%-------------------------------------------------------------------------
+%	THESIS MAIN TEXT
+%-------------------------------------------------------------------------
+% In the main text of your thesis you can write the chapters in two different ways:
+%
+%(1) As presented in this template you can write:
+%    \chapter{Title of the chapter}
+%    *body of the chapter*
+%
+%(2) You can write your chapter in a separated .tex file and then include it in the main file with the following command:
+%    \chapter{Title of the chapter}
+%    \input{chapter_file.tex}
+%
+% Especially for long thesis, we recommend you the second option.
+
+\addtocontents{toc}{\vspace{2em}} % Add a gap in the Contents, for aesthetics
+\mainmatter % Begin numeric (1,2,3...) page numbering
+
+% --------------------------------------------------------------------------
+% NUMBERED CHAPTERS % Regular chapters following
+% --------------------------------------------------------------------------
+
+\input{Chapters/preliminaries}
+\input{Chapters/linear_regression}
+\input{Chapters/classification}
+\input{Chapters/multilayer_perceptron}
+\input{Chapters/builders_guide}
+\input{Chapters/cnn}
+\input{Chapters/rnn}
+\input{Chapters/attention}
+
+%-------------------------------------------------------------------------
+%	BIBLIOGRAPHY
+%-------------------------------------------------------------------------
+
+\addtocontents{toc}{\vspace{2em}} % Add a gap in the Contents, for aesthetics
+%\bibliography{Thesis_bibliography} % The references information are stored in the file named "Thesis_bibliography.bib"
+
+%-------------------------------------------------------------------------
+%	APPENDICES
+%-------------------------------------------------------------------------
+
+%\cleardoublepage
+%\addtocontents{toc}{\vspace{2em}} % Add a gap in the Contents, for aesthetics
+%\appendix
+%\chapter{Appendix A}
+%If you need to include an appendix to support the research in your thesis, you can place it at the end of the manuscript.
+%An appendix contains supplementary material (figures, tables, data, codes, mathematical proofs, surveys, \dots)
+%which supplement the main results contained in the previous chapters.
+
+%\chapter{Appendix B}
+%It may be necessary to include another appendix to better organize the presentation of supplementary material.
+
+
+% LIST OF FIGURES
+\listoffigures
+
+% LIST OF TABLES
+% \listoftables
+
+% LIST OF SYMBOLS
+\chapter*{List of Symbols}
+\begin{longtable}{lll}
+    % --- Header for the first page ---
+    \textbf{Variable} & \textbf{Description} & \textbf{Dimensions / Type} \\ \hline
+    \endfirsthead
+
+    % --- Header for subsequent pages ---
+    \multicolumn{3}{c}{{\bfseries \tablename\ \thetable{} -- continued}} \\
+    \hline
+    \textbf{Variable} & \textbf{Description} & \textbf{Dimensions / Type} \\ \hline
+    \endhead
+
+    % --- Footer for pages except the last ---
+    %\hline \multicolumn{3}{r}{{Continued on next page}} \\ \hline
+    %\endfoot
+
+    % --- Footer for the last page ---
+    \hline \hline
+    \endlastfoot
+
+    % --- Content ---
+    \\[-9px]
+    \multicolumn{3}{l}{\textit{\textbf{Scalars, Vectors, and Matrices}}} \\[2px]
+    $x$ & Scalar value & $\mathbb{R}$ \\[2px]
+    $\mathbf{x}$ & Input feature vector & $\mathbb{R}^d$ \\[2px]
+    $\mathbf{X}$ & Input matrix (Batch or Sequence) & $\mathbb{R}^{n \times d}$ \\[2px]
+    $\mathbf{W}, \mathbf{w}$ & Weight matrix or vector & $\mathbb{R}^{d_{out} \times d_{in}}$ or $\mathbb{R}^d$ \\[2px]
+    $b, \mathbf{b}$ & Bias term & $\mathbb{R}$ or $\mathbb{R}^{d_{out}}$ \\[2px]
+    $\mathbf{I}$ & Identity matrix & $\mathbb{R}^{d \times d}$ \\[2px]
+    $d$ & Dimensionality of input/hidden state & $\mathbb{N}$ \\[2px]
+    $n$ & Batch size or Sequence length & $\mathbb{N}$ \\[2px]
+
+    \multicolumn{3}{l}{\textit{\textbf{Regression and Classification}}} \\[2px]
+    $y$ & True label (ground truth) & $\mathbb{R}$ or $\{0, \dots, q\}$ \\[2px]
+    $\hat{y}, \hat{\mathbf{y}}$ & Predicted value or probability vector & $\mathbb{R}$ or $[0, 1]^q$ \\[2px]
+    $\mathbf{o}$ & Logits (unnormalized outputs) & $\mathbb{R}^q$ \\[2px]
+    $q$ & Number of classes & $\mathbb{N}$ \\[2px]
+    $l^{(i)}$ & Loss for a single example $i$ & $\mathbb{R}$ \\[2px]
+    $L$ & Total objective/loss function & $\mathbb{R}$ \\[2px]
+    $\lambda$ & Regularization hyperparameter & $\mathbb{R}_{\geq 0}$ \\[2px]
+    $\eta$ & Learning rate & $\mathbb{R}_{> 0}$ \\[2px]
+
+    \multicolumn{3}{l}{\textit{\textbf{Functions and Operations}}} \\[2px]
+    $\sigma(\cdot)$ & Activation function (e.g., Sigmoid) & $\mathbb{R} \to \mathbb{R}$ \\[2px]
+    $\text{ReLU}(\cdot)$ & Rectified Linear Unit & $\mathbb{R} \to \mathbb{R}_{\geq 0}$ \\[2px]
+    $\text{softmax}(\cdot)$ & Softmax function & $\mathbb{R}^q \to [0, 1]^q$ \\[2px]
+    $\tanh(\cdot)$ & Hyperbolic tangent & $\mathbb{R} \to [-1, 1]$ \\[2px]
+    $\odot$ & Hadamard (element-wise) product & - \\[2px]
+    $[\cdot, \cdot]$ & Concatenation & - \\[2px]
+    $\|\mathbf{x}\|$ & $L_2$ norm (Euclidean length) & $\mathbb{R}_{\geq 0}$ \\[2px]
+    $\exp(\cdot)$ & Exponential function & $\mathbb{R} \to \mathbb{R}_{> 0}$ \\[2px]
+
+    \multicolumn{3}{l}{\textit{\textbf{Convolutional Neural Networks (CNNs)}}} \\[2px]
+    $\mathbf{K}$ & Kernel (Filter) tensor & $\mathbb{R}^{k_h \times k_w \times C_{in}}$ \\[2px]
+    $k_h, k_w$ & Kernel height and width & $\mathbb{N}$ \\[2px]
+    $p_h, p_w$ & Padding height and width & $\mathbb{N}$ \\[2px]
+    $s$ & Stride & $\mathbb{N}$ \\[2px]
+    $C_{in}, C_{out}$ & Number of channels & $\mathbb{N}$ \\[2px]
+    $\gamma, \beta$ & Batch Norm scale and shift & $\mathbb{R}^{C}$ \\[2px]
+
+    \multicolumn{3}{l}{\textit{\textbf{Recurrent Neural Networks (RNNs)}}} \\[2px]
+    $t$ & Time step index & $\mathbb{N}$ \\[2px]
+    $\mathbf{x}_t$ & Input at time $t$ & $\mathbb{R}^{d_{in}}$ \\[2px]
+    $\mathbf{H}_t$ & Hidden state at time $t$ & $\mathbb{R}^h$ \\[2px]
+    $\mathbf{W}_{xh}$ & Input-to-Hidden weights & $\mathbb{R}^{h \times d_{in}}$ \\[2px]
+    $\mathbf{W}_{hh}$ & Hidden-to-Hidden weights & $\mathbb{R}^{h \times h}$ \\[2px]
+    $\mathbf{C}_t$ & LSTM Memory cell content & $\mathbb{R}^h$ \\[2px]
+    $\tilde{\mathbf{C}}_t$ & Candidate memory content & $\mathbb{R}^h$ \\[2px]
+    $\mathbf{I}_t, \mathbf{F}_t, \mathbf{O}_t$ & LSTM Gates (Input, Forget, Output) & $[0, 1]^h$ \\[2px]
+    $\mathbf{R}_t, \mathbf{Z}_t$ & GRU Gates (Reset, Update) & $[0, 1]^h$ \\[2px]
+    $\mathbf{c}$ & Context variable & $\mathbb{R}^h$ \\[2px]
+
+    \multicolumn{3}{l}{\textit{\textbf{Attention Mechanisms}}} \\[2px]
+    $\mathbf{q}$ & Query vector & $\mathbb{R}^{d_k}$ \\[2px]
+    $\mathbf{k}$ & Key vector & $\mathbb{R}^{d_k}$ \\[2px]
+    $\mathbf{v}$ & Value vector & $\mathbb{R}^{d_v}$ \\[2px]
+    $\alpha$ & Attention weight & $[0, 1]$ \\[2px]
+    $a(\cdot)$ & Attention score (unnormalized) & $\mathbb{R}$ \\[2px]
+    $\mathbf{p}_i$ & Positional encoding at pos $i$ & $\mathbb{R}^d$ \\[2px]
+\end{longtable}
+
+% ACKNOWLEDGEMENTS
+%\chapter*{Acknowledgements}
+%Here you might want to acknowledge someone.
+
+\cleardoublepage
+
+\end{document}

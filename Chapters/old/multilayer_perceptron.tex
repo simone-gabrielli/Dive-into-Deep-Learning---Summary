@@ -1,0 +1,155 @@
+\chapter{Multilayer Perceptrons (MLPs)}
+Linear models (like Softmax Regression) are limited because they assume a monotonic relationship between inputs and outputs. For complex perceptual data (like images or audio), this assumption rarely holds. For example, the pixel intensity at a specific location does not linearly correlate with the likelihood of the image being a "cat" or a "dog".
+
+\subsection{Hidden Layers}
+To model complex, non-linear interactions, we introduce \textbf{hidden layers} between the input and output.
+\begin{itemize}
+    \item \textbf{Architecture:} An MLP is a fully connected neural network. For an input minibatch $\mathbf{X} \in \mathbb{R}^{n \times d}$ (where $n$ is batch size, $d$ is input dimension), a one-hidden-layer MLP with $h$ hidden units is defined as:
+    \begin{align}
+        \mathbf{H} &= \sigma(\mathbf{X}\mathbf{W}^{(1)} + \mathbf{b}^{(1)}) \\
+        \mathbf{O} &= \mathbf{H}\mathbf{W}^{(2)} + \mathbf{b}^{(2)}
+    \end{align}
+    Here:
+    \begin{itemize}
+        \item $\mathbf{W}^{(1)} \in \mathbb{R}^{d \times h}$ and $\mathbf{b}^{(1)} \in \mathbb{R}^{1 \times h}$ are the weights and biases of the hidden layer.
+        \item $\mathbf{W}^{(2)} \in \mathbb{R}^{h \times q}$ and $\mathbf{b}^{(2)} \in \mathbb{R}^{1 \times q}$ are the parameters of the output layer ($q$ is the number of outputs).
+        \item $\sigma$ is a non-linear \textbf{activation function} applied elementwise.
+    \end{itemize}
+    \item \textbf{Why Nonlinearity?} If $\sigma$ were the identity function ($\sigma(x) = x$), the hidden layer would collapse into the output layer:
+    \begin{equation}
+        \mathbf{O} = (\mathbf{X}\mathbf{W}^{(1)} + \mathbf{b}^{(1)})\mathbf{W}^{(2)} + \mathbf{b}^{(2)} = \mathbf{X}(\mathbf{W}^{(1)}\mathbf{W}^{(2)}) + (\mathbf{b}^{(1)}\mathbf{W}^{(2)} + \mathbf{b}^{(2)}) = \mathbf{X}\mathbf{W}' + \mathbf{b}'
+    \end{equation}
+    This proves that a multilayer linear network is equivalent to a single-layer linear model. The nonlinearity $\sigma$ is essential to stack layers and approximate arbitrary functions (Universal Approximation Theorem).
+\end{itemize}
+
+\subsection{Activation Functions}
+Activation functions determine whether a neuron "fires".
+\begin{enumerate}
+    \item \textbf{ReLU (Rectified Linear Unit):}
+    \begin{equation}
+        \text{ReLU}(x) = \max(x, 0)
+    \end{equation}
+    \begin{itemize}
+        \item \textit{Derivative:} $1$ if $x > 0$, and $0$ if $x \leq 0$ (technically non-differentiable at 0, but we use 0).
+        \item \textit{Pros:} Computationally efficient; reduces the vanishing gradient problem because the gradient is either 0 or 1, not a tiny number like in sigmoids.
+    \end{itemize}
+    
+    \item \textbf{Sigmoid:}
+    \begin{equation}
+        \text{sigmoid}(x) = \frac{1}{1 + \exp(-x)}
+    \end{equation}
+    \begin{itemize}
+        \item \textit{Range:} $(0, 1)$. Historically used as a "soft" logical switch.
+        \item \textit{Derivative:} $\frac{d}{dx}\sigma(x) = \sigma(x)(1 - \sigma(x))$.
+        \item \textit{Cons:} Gradients vanish when inputs are very large or small (saturation), making training deep networks difficult.
+    \end{itemize}
+
+    \item \textbf{Tanh (Hyperbolic Tangent):}
+    \begin{equation}
+        \tanh(x) = \frac{1 - \exp(-2x)}{1 + \exp(-2x)}
+    \end{equation}
+    \begin{itemize}
+        \item \textit{Range:} $(-1, 1)$. It is a centered, rescaled version of the sigmoid: $\tanh(x) = 2\sigma(2x) - 1$.
+        \item \textit{Derivative:} $1 - \tanh^2(x)$.
+    \end{itemize}
+\end{enumerate}
+
+\section{Forward and Backward Propagation}
+To train neural networks, we calculate the gradient of the objective function with respect to every parameter. This is achieved via \textbf{Backpropagation}.
+
+\subsection{Mathematical Formulation}
+Consider a simple MLP with one hidden layer, no bias for simplicity, and $L_2$ regularization.
+\begin{itemize}
+    \item Input: $\mathbf{x} \in \mathbb{R}^d$
+    \item Hidden Layer Weights: $\mathbf{W}^{(1)} \in \mathbb{R}^{h \times d}$ (Note: Text uses shape $h \times d$ for derivation clarity).
+    \item Output Layer Weights: $\mathbf{W}^{(2)} \in \mathbb{R}^{q \times h}$
+\end{itemize}
+
+\subsubsection{Forward Pass}
+The intermediate variables are computed in order:
+\begin{align}
+    \mathbf{z} &= \mathbf{W}^{(1)}\mathbf{x} & (\text{linear transform}) \\
+    \mathbf{h} &= \phi(\mathbf{z}) & (\text{activation}) \\
+    \mathbf{o} &= \mathbf{W}^{(2)}\mathbf{h} & (\text{output logits}) \\
+    L &= l(\mathbf{o}, y) & (\text{loss per example}) \\
+    s &= \frac{\lambda}{2}(\|\mathbf{W}^{(1)}\|_F^2 + \|\mathbf{W}^{(2)}\|_F^2) & (\text{regularization}) \\
+    J &= L + s & (\text{total objective})
+\end{align}
+where $\phi$ is the activation function and $l$ is the loss (e.g., Cross-Entropy).
+
+\subsubsection{Backward Pass (Derivation)}
+We apply the chain rule to compute gradients of $J$ with respect to parameters $\mathbf{W}^{(1)}$ and $\mathbf{W}^{(2)}$.
+
+\textbf{1. Gradient w.r.t Output Weights $\mathbf{W}^{(2)}$:}
+We need $\frac{\partial J}{\partial \mathbf{W}^{(2)}}$.
+\begin{equation}
+    \frac{\partial J}{\partial \mathbf{W}^{(2)}} = \frac{\partial L}{\partial \mathbf{W}^{(2)}} + \frac{\partial s}{\partial \mathbf{W}^{(2)}}
+\end{equation}
+Using the chain rule on the loss term $\frac{\partial L}{\partial \mathbf{W}^{(2)}} = \frac{\partial L}{\partial \mathbf{o}} \frac{\partial \mathbf{o}}{\partial \mathbf{W}^{(2)}}$.
+\begin{itemize}
+    \item Let $\frac{\partial L}{\partial \mathbf{o}} = \text{prod}(\mathbf{o}, y)$ be the gradient of the loss w.r.t logits (e.g., $\text{softmax}(\mathbf{o}) - \mathbf{y}$).
+    \item Since $\mathbf{o} = \mathbf{W}^{(2)}\mathbf{h}$, the gradient w.r.t the matrix $\mathbf{W}^{(2)}$ is the outer product of the loss gradient and the hidden state: $\frac{\partial L}{\partial \mathbf{W}^{(2)}} = \frac{\partial L}{\partial \mathbf{o}} \mathbf{h}^\top$.
+    \item The regularization gradient is $\lambda \mathbf{W}^{(2)}$.
+\end{itemize}
+Thus:
+\begin{equation}
+    \frac{\partial J}{\partial \mathbf{W}^{(2)}} = \frac{\partial L}{\partial \mathbf{o}} \mathbf{h}^\top + \lambda \mathbf{W}^{(2)}
+\end{equation}
+
+\textbf{2. Gradient w.r.t Hidden Layer Weights $\mathbf{W}^{(1)}$:}
+We need to backpropagate through the hidden layer.
+\begin{equation}
+    \frac{\partial J}{\partial \mathbf{W}^{(1)}} = \frac{\partial L}{\partial \mathbf{W}^{(1)}} + \lambda \mathbf{W}^{(1)}
+\end{equation}
+Applying the chain rule for the path $L \rightarrow \mathbf{o} \rightarrow \mathbf{h} \rightarrow \mathbf{z} \rightarrow \mathbf{W}^{(1)}$:
+\begin{equation}
+    \frac{\partial L}{\partial \mathbf{W}^{(1)}} = \frac{\partial L}{\partial \mathbf{z}} \frac{\partial \mathbf{z}}{\partial \mathbf{W}^{(1)}}
+\end{equation}
+First, find $\frac{\partial L}{\partial \mathbf{z}}$:
+\begin{equation}
+    \frac{\partial L}{\partial \mathbf{z}} = \frac{\partial L}{\partial \mathbf{h}} \odot \phi'(\mathbf{z})
+\end{equation}
+where $\odot$ is the Hadamard (elementwise) product.
+The term $\frac{\partial L}{\partial \mathbf{h}}$ comes from the output layer: $\frac{\partial L}{\partial \mathbf{h}} = \mathbf{W}^{(2)\top} \frac{\partial L}{\partial \mathbf{o}}$.
+So:
+\begin{equation}
+    \frac{\partial L}{\partial \mathbf{z}} = (\mathbf{W}^{(2)\top} \frac{\partial L}{\partial \mathbf{o}}) \odot \phi'(\mathbf{z})
+\end{equation}
+Finally, since $\mathbf{z} = \mathbf{W}^{(1)}\mathbf{x}$, the gradient w.r.t weights is the outer product with the input $\mathbf{x}^\top$:
+\begin{equation}
+    \frac{\partial J}{\partial \mathbf{W}^{(1)}} = \left[ (\mathbf{W}^{(2)\top} \frac{\partial L}{\partial \mathbf{o}}) \odot \phi'(\mathbf{z}) \right] \mathbf{x}^\top + \lambda \mathbf{W}^{(1)}
+\end{equation}
+This derivation shows how the error signal $\frac{\partial L}{\partial \mathbf{o}}$ flows backwards: it is multiplied by weights, passed through the activation derivative, and multiplied by inputs.
+
+\section{Numerical Stability and Initialization}
+Deep networks suffer from unstable gradients during training.
+\begin{itemize}
+    \item \textbf{Vanishing Gradients:} Occurs when gradients become extremely small (e.g., $10^{-10}$) in early layers. This effectively stops the network from learning. Sigmoid functions are prone to this because their derivative $\sigma(x)(1-\sigma(x))$ is at most $0.25$. Multiplying many such small numbers in a deep chain leads to decay.
+    \item \textbf{Exploding Gradients:} Occurs when gradients become too large, causing parameters to oscillate or diverge (NaN). This often happens if weight matrices are initialized such that their singular values are large.
+    \item \textbf{Xavier Initialization:} Designed to keep the scale of gradients roughly the same in all layers. For a layer with $n_{in}$ inputs and $n_{out}$ outputs, weights should be sampled from a distribution with variance $\sigma^2 = \frac{2}{n_{in} + n_{out}}$.
+    \begin{equation}
+        W \sim U\left(-\sqrt{\frac{6}{n_{in} + n_{out}}}, \sqrt{\frac{6}{n_{in} + n_{out}}}\right)
+    \end{equation}
+    This assumes linear activation. For ReLU, \textbf{He Initialization} (variance $2/n_{in}$) is preferred.
+\end{itemize}
+
+\section{Regularization: Weight Decay and Dropout}
+\subsection{Dropout}
+Dropout is a regularization technique specific to deep learning.
+\begin{itemize}
+    \item \textbf{Method:} During training, we drop (zero out) hidden units with probability $p$. To keep the expected value of the layer unchanged, we scale the remaining units by $\frac{1}{1-p}$.
+    \begin{equation}
+        h' = \begin{cases} 
+        0 & \text{with probability } p \\
+        \frac{h}{1-p} & \text{with probability } 1-p 
+        \end{cases}
+    \end{equation}
+    \item \textbf{Rationale:} It prevents neurons from co-adapting (relying too much on specific other neurons). It can be seen as training an ensemble of exponentially many subnetworks.
+    \item \textbf{Inference:} During testing, dropout is disabled ($p=0$), and we use the standard weights.
+\end{itemize}
+
+\subsection{Weight Decay}
+Standard $L_2$ regularization is added to the loss function to penalize large weights, encouraging simpler models.
+\begin{equation}
+    L(\mathbf{w}) + \frac{\lambda}{2} \|\mathbf{w}\|^2
+\end{equation}

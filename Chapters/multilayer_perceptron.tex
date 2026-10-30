@@ -1,0 +1,273 @@
+\chapter{Multilayer Perceptrons}
+
+\section{Multilayer Perceptrons}
+
+In the previous chapters, we introduced linear models for regression and classification. While effective for simple tasks, linear models rely on the assumption that the relationship between inputs and outputs is monotonic and affine. However, the real world is rarely linear. To handle complex data—like images, audio, or natural language—we need models capable of capturing non-linear interactions and hierarchical patterns. This brings us to \textbf{Multilayer Perceptrons (MLPs)}, which introduce "Hidden Layers" to the architecture.
+
+\subsection{Hidden Layers and Linearity}
+
+An MLP extends the single-layer architecture by stacking multiple layers of neurons. The simplest MLP consists of an input layer, one or more \textbf{hidden layers}, and an output layer.
+
+However, simply stacking fully connected layers is insufficient if those layers remain linear. A key theoretical limitation of linear algebra dictates that the composition of linear functions is itself a linear function.
+
+\begin{itemize}
+    \item If we have a first layer $\mathbf{h} = \mathbf{W}_1 \mathbf{x} + \mathbf{b}_1$ and a second layer $\mathbf{o} = \mathbf{W}_2 \mathbf{h} + \mathbf{b}_2$, substituting the first into the second yields:
+    \[
+    \mathbf{o} = \mathbf{W}_2 (\mathbf{W}_1 \mathbf{x} + \mathbf{b}_1) + \mathbf{b}_2 = (\mathbf{W}_2 \mathbf{W}_1) \mathbf{x} + (\mathbf{W}_2 \mathbf{b}_1 + \mathbf{b}_2) = \mathbf{W}_{new} \mathbf{x} + \mathbf{b}_{new}
+    \]
+    \item \textbf{Key Insight:} An MLP with $L$ linear layers has exactly the same expressive power as a single-layer linear regressor. The extra layers essentially collapse into a single matrix multiplication.
+\end{itemize}
+
+\paragraph{Analogy:} Imagine trying to change the path of a light beam using only flat, transparent glass panes. No matter how many panes you stack, the light will still travel in a straight line (just perhaps shifted). To actually bend or focus the light (change the function's shape), you need a curved lens. In neural networks, the \textbf{activation function} acts as that lens.
+
+\subsection{Activation Functions}
+
+To prevent the collapse of layers into a single linear transformation, we apply a differentiable non-linear \textbf{activation function} $\sigma(\cdot)$ to the outputs of each hidden layer. This allows the network to approximate complex, non-linear functions.
+
+\subsubsection{ReLU (Rectified Linear Unit)}
+The ReLU function is currently the most popular choice for modern deep learning. It is defined as:
+\[
+\text{ReLU}(x) = \max(x, 0)
+\]
+\begin{itemize}
+    \item \textbf{Functionality:} It retains positive values unchanged and zeros out negative values.
+    \item \textbf{Advantages:} It is computationally inexpensive and, crucially, it facilitates optimization. Its derivative is either 0 (for $x < 0$) or 1 (for $x > 0$). This constant gradient of 1 prevents the gradient from vanishing as it flows back through many layers, unlike sigmoidal functions.
+\end{itemize}
+
+\subsubsection{Sigmoid Function}
+The sigmoid function transforms inputs into the interval $(0, 1)$:
+\[
+\text{sigmoid}(x) = \frac{1}{1 + \exp(-x)}
+\]
+While useful for outputting probabilities, it is problematic in deep hidden layers due to the \textbf{Vanishing Gradient} problem.
+\begin{itemize}
+    \item \textbf{Analysis:} The derivative of the sigmoid function reaches a maximum of $0.25$ (at $x=0$). In a deep network with $L$ layers using sigmoid activations, the gradients are multiplied via the chain rule. In the best-case scenario (inputs near 0), the gradient signal decays by a factor of $0.25^L$, rapidly approaching zero and halting learning.
+\end{itemize}
+
+\subsubsection{Tanh (Hyperbolic Tangent)}
+The Tanh function is similar to sigmoid but centered at 0, squashing inputs to the interval $(-1, 1)$:
+\[
+\tanh(x) = \frac{1 - \exp(-2x)}{1 + \exp(-2x)}
+\]
+Like the sigmoid, it also suffers from vanishing gradients, though centering the data at 0 can sometimes help convergence.
+
+\section{Forward and Backward Propagation}
+
+Training a neural network involves two phases: \textbf{Forward Propagation} (calculating the output and error) and \textbf{Backward Propagation} (calculating how to adjust parameters to reduce that error).
+
+\subsection{Forward Propagation (The Computational Graph)}
+Forward propagation is not just about getting an output; it is about building a \textbf{Computational Graph}. As the data flows through the network, the framework computes the value of each node and, crucially, \textbf{stores the intermediate values} (activations) in memory.
+
+\paragraph{Why store intermediates?}
+We calculate the gradient of a function $f(x) = x^2$ as $2x$. To evaluate this gradient, we need to know the value of $x$. In a deep network, to calculate the gradient of layer $l$, we need the input that layer received during the forward pass.
+
+\textbf{The Process (Layer by Layer):}
+Given input $\mathbf{x}$:
+\begin{enumerate}
+    \item \textbf{Hidden Layer Pre-activation:} $\mathbf{z} = \mathbf{W}^{(1)}\mathbf{x}$
+    \item \textbf{Hidden Layer Activation:} $\mathbf{h} = \phi(\mathbf{z})$ (e.g., ReLU)
+    \item \textbf{Output Layer:} $\mathbf{o} = \mathbf{W}^{(2)}\mathbf{h}$
+    \item \textbf{Loss Calculation:} $L = l(\mathbf{o}, y)$
+\end{enumerate}
+All variables $\mathbf{z}, \mathbf{h}, \mathbf{o}$ are stored in the "cache" for the backward pass.
+
+\subsection{Backward Propagation (The Chain Rule)}
+Backpropagation is the recursive application of the \textbf{Chain Rule} of calculus to compute the gradient of the loss $L$ with respect to every parameter $\mathbf{W}$.
+
+
+\subsubsection{The Logic}
+We want to answer: "If I nudge weight $W_{ij}$ slightly, how much does the Loss $L$ change?"
+\[
+\frac{\partial L}{\partial W_{ij}}
+\]
+Since $W_{ij}$ is deep inside the graph, it affects the Loss indirectly:
+\[
+W_{ij} \to \text{Hidden Activation } h \to \text{Output } o \to \text{Loss } L
+\]
+Therefore, we multiply the sensitivities (derivatives) along this path:
+\[
+\text{Effect on } L = (\text{Effect of } o \text{ on } L) \times (\text{Effect of } h \text{ on } o) \times (\text{Effect of } W \text{ on } h)
+\]
+
+\subsubsection{The Math (Matrix Form)}
+Let's derive the gradients for the 2-layer MLP defined above. We move from the end (Loss) to the beginning.
+
+\textbf{Step 1: Gradient at Output}
+We calculate how the loss changes with respect to the network output $\mathbf{o}$.
+\[
+\frac{\partial L}{\partial \mathbf{o}} = \nabla_{\mathbf{o}} l(\mathbf{o}, y)
+\]
+(For MSE, this is $(\mathbf{o} - y)$; for Cross-Entropy, it is $(\mathbf{o} - y)$ if combined with Softmax).
+
+\textbf{Step 2: Gradient of Output Weights ($\mathbf{W}^{(2)}$)}
+The output was $\mathbf{o} = \mathbf{W}^{(2)}\mathbf{h}$. The gradient is the outer product of the error signal and the input to that layer ($\mathbf{h}$).
+\[
+\frac{\partial L}{\partial \mathbf{W}^{(2)}} = \frac{\partial L}{\partial \mathbf{o}} \cdot \mathbf{h}^\top
+\]
+
+\textbf{Step 3: Propagate Error to Hidden Layer ($\mathbf{h}$)}
+We need to know how the loss changes with respect to the hidden activations $\mathbf{h}$ to continue backwards.
+\[
+\frac{\partial L}{\partial \mathbf{h}} = (\mathbf{W}^{(2)})^\top \cdot \frac{\partial L}{\partial \mathbf{o}}
+\]
+
+\textbf{Step 4: Through the Activation Function ($\phi$)}
+We computed $\mathbf{h} = \phi(\mathbf{z})$. We apply the element-wise derivative of the activation function (e.g., if ReLU, derivative is 1 for positive values, 0 for negative).
+\[
+\frac{\partial L}{\partial \mathbf{z}} = \frac{\partial L}{\partial \mathbf{h}} \odot \phi'(\mathbf{z})
+\]
+(Note: $\odot$ is element-wise multiplication).
+
+\textbf{Step 5: Gradient of Input Weights ($\mathbf{W}^{(1)}$)}
+Finally, since $\mathbf{z} = \mathbf{W}^{(1)}\mathbf{x}$:
+\[
+\frac{\partial L}{\partial \mathbf{W}^{(1)}} = \frac{\partial L}{\partial \mathbf{z}} \cdot \mathbf{x}^\top
+\]
+
+\subsection{A Concrete Numerical Example}
+Let's trace a single neuron network (scalar values) to visualize the exact arithmetic.
+
+\textbf{Setup:}
+\begin{itemize}
+    \item Input $x = 2$, Target $y = 1$
+    \item Weight 1 ($w_1$) = 3, Bias 1 = 0
+    \item Weight 2 ($w_2$) = 2, Bias 2 = 0
+    \item Activation: ReLU. Loss: Squared Error $L = \frac{1}{2}(\hat{y} - y)^2$.
+\end{itemize}
+
+\subsubsection{Forward Pass}
+\begin{enumerate}
+    \item \textbf{Hidden Pre-activation ($z$):}
+    $z = x \cdot w_1 = 2 \cdot 3 = 6$.
+    \item \textbf{Hidden Activation ($h$):}
+    $h = \text{ReLU}(6) = 6$.
+    \item \textbf{Output ($\hat{y}$):}
+    $\hat{y} = h \cdot w_2 = 6 \cdot 2 = 12$.
+    \item \textbf{Loss ($L$):}
+    $L = \frac{1}{2}(12 - 1)^2 = \frac{1}{2}(121) = 60.5$.
+\end{enumerate}
+
+\subsubsection{Backward Pass}
+We want to update $w_1$. We need $\frac{\partial L}{\partial w_1}$.
+We calculate this by moving backwards from the loss.
+
+1. \textbf{Derivative of Loss w.r.t Prediction ($\hat{y}$):}
+   \[ \frac{\partial L}{\partial \hat{y}} = (\hat{y} - y) = (12 - 1) = 11 \]
+   \textit{Interpretation:} We predicted too high by 11 units. We need to lower values.
+
+2. \textbf{Derivative w.r.t Output Weight ($w_2$):}
+   \[ \frac{\partial L}{\partial w_2} = \frac{\partial L}{\partial \hat{y}} \cdot h = 11 \cdot 6 = 66 \]
+   \textit{Action:} Gradient is positive +66. To decrease loss, we decrease $w_2$.
+
+3. \textbf{Derivative w.r.t Hidden Activation ($h$):}
+   \[ \frac{\partial L}{\partial h} = \frac{\partial L}{\partial \hat{y}} \cdot w_2 = 11 \cdot 2 = 22 \]
+   \textit{Interpretation:} The hidden neuron contributed positively to the error.
+
+4. \textbf{Derivative w.r.t Pre-activation ($z$) [Through ReLU]:}
+   Since $z=6$ (positive), the derivative of ReLU is 1.
+   \[ \frac{\partial L}{\partial z} = \frac{\partial L}{\partial h} \cdot 1 = 22 \cdot 1 = 22 \]
+
+5. \textbf{Derivative w.r.t Input Weight ($w_1$):}
+   \[ \frac{\partial L}{\partial w_1} = \frac{\partial L}{\partial z} \cdot x = 22 \cdot 2 = 44 \]
+
+\textbf{Result:} The gradient for $w_1$ is 44.
+If learning rate $\eta = 0.01$, new $w_1 = 3 - (0.01 \cdot 44) = 2.56$.
+
+\section{Numerical Stability and Initialization}
+
+Training deep neural networks is fundamentally difficult because the training signal (gradient) must propagate through many layers. If this signal grows or shrinks uncontrollably, the optimization fails. This is the problem of \textbf{Numerical Stability}.
+
+\subsection{Vanishing and Exploding Gradients}
+The chain rule dictates that the gradient of the loss with respect to early layers is the product of $L$ matrices (where $L$ is the depth of the network).
+\[
+\frac{\partial L}{\partial \mathbf{W}^{(1)}} \propto \prod_{l=1}^{L} \mathbf{W}^{(l)}
+\]
+
+\subsubsection{The Mathematical Mechanism}
+Consider a simplified deep network with linear activations and no bias, where every layer shares the same scalar weight $w$. After $L$ layers, the output is $y = w^L x$.
+The gradient is proportional to $w^{L-1}$.
+\begin{itemize}
+    \item \textbf{Vanishing Gradients ($w < 1$):} If the weight is $0.9$ and depth is $100$:
+    \[ 0.9^{100} \approx 0.000026 \]
+    The gradient becomes effectively zero. The early layers (which extract features) stop learning, while the later layers might still learn slightly. The network fails to learn hierarchical representations.
+    \item \textbf{Exploding Gradients ($w > 1$):} If the weight is $1.1$ and depth is $100$:
+    \[ 1.1^{100} \approx 13780 \]
+    The gradient becomes massive. A single update step pushes the weights to NaN (Not a Number) or Infinity, causing divergence.
+\end{itemize}
+
+\subsubsection{Symmetry Breaking}
+Why not just initialize all weights to a "safe" constant like $0$ or $0.01$?
+\begin{itemize}
+    \item \textbf{The Symmetry Problem:} If all neurons in a hidden layer are initialized to the same value, they will all receive the same gradient update (since they all see the same input and have the same weight).
+    \item \textbf{Consequence:} They will remain identical throughout training. A layer with 1024 neurons will effectively act as a layer with just 1 neuron. We must initialize weights randomly to break this symmetry.
+\end{itemize}
+
+\subsection{Parameter Initialization Strategies}
+The goal of initialization is to keep the scale of the activations (forward pass) and gradients (backward pass) consistent across all layers.
+
+\subsubsection{The Variance Principle}
+Ideally, we want the variance of the outputs of a layer to equal the variance of its inputs:
+\[
+\text{Var}(y) = \text{Var}(x)
+\]
+If the variance drops, the signal vanishes. If it grows, the signal explodes.
+
+Consider a linear layer $y = \sum_{j=1}^{n_{in}} w_j x_j$. If inputs and weights are independent and zero-mean:
+\[
+\text{Var}(y) = \text{Var}\left(\sum_j w_j x_j\right) = \sum_j \text{Var}(w_j x_j) = \sum_j \text{Var}(w_j)\text{Var}(x_j)
+\]
+\[
+\text{Var}(y) = n_{in} \cdot \text{Var}(w) \cdot \text{Var}(x)
+\]
+To keep $\text{Var}(y) = \text{Var}(x)$, we essentially need:
+\[
+n_{in} \cdot \text{Var}(w) = 1 \implies \text{Var}(w) = \frac{1}{n_{in}}
+\]
+
+\subsubsection{Xavier (Glorot) Initialization}
+Designed for \textbf{Sigmoid} or \textbf{Tanh} activation functions.
+Since we want stability for both forward pass (depends on $n_{in}$) and backward pass (depends on $n_{out}$), Xavier initialization compromises by averaging them:
+\[
+\text{Var}(w) = \frac{2}{n_{in} + n_{out}}
+\]
+Typically, we sample weights from a Uniform distribution $U[-a, a]$ where:
+\[
+a = \sqrt{\frac{6}{n_{in} + n_{out}}}
+\]
+
+\subsubsection{He (Kaiming) Initialization}
+Designed for \textbf{ReLU} activation functions.
+Xavier initialization fails for ReLU because ReLU sets half of the activations to zero (negative values become 0). This halves the variance of the output distribution.
+To compensate for this "loss of signal", He initialization multiplies the variance by 2:
+\[
+\text{Var}(w) = \frac{2}{n_{in}}
+\]
+If you use Xavier with very deep ReLU networks, the signal will slowly vanish because the variance is halved at every layer. He initialization keeps the variance stable.
+
+\section{Dropout}
+
+Deep neural networks are prone to \textbf{overfitting}, where they memorize the training data (including noise) rather than learning generalizable patterns. A powerful regularization technique to combat this is \textbf{Dropout}.
+
+\subsection{The Concept}
+Dropout involves injecting noise into the network during training by randomly "dropping out" (setting to zero) a fraction of the neurons in a hidden layer.
+\begin{itemize}
+    \item In a standard Dropout layer with probability $p$, each neuron output $h_i$ is replaced with $h'_i$:
+    \[
+    h'_i =
+    \begin{cases}
+    0 & \text{with probability } p \\
+    \frac{h_i}{1-p} & \text{with probability } 1-p
+    \end{cases}
+    \]
+    \item \textbf{Expectation consistency:} We divide the surviving neurons by $(1-p)$ to ensure that the \textit{expected value} of the layer's output remains the same, regardless of whether dropout is applied or not.
+\end{itemize}
+
+\subsection{Dropout as Robustness Training}
+\textbf{Analogy:} Consider a sports team. If the team relies entirely on one superstar player (a specific neuron) to score, they will fail if that player is injured. However, if the coach randomly benches players during practice (Dropout), the team learns to play cohesively and not rely on any single individual. The team becomes more robust.
+
+\subsection{Training vs. Inference}
+It is crucial to distinguish between training and testing modes:
+\begin{itemize}
+    \item \textbf{Training:} We apply dropout to prevent co-adaptation of neurons and force the network to learn redundant, robust features.
+    \item \textbf{Inference (Prediction):} We do \textbf{not} drop out any neurons. We use the full network to get the most deterministic and accurate prediction. Because we scaled the outputs by $\frac{1}{1-p}$ during training, we do not need to scale them again during inference; the weights are already adapted to the correct magnitude.
+\end{itemize}
