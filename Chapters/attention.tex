@@ -1,214 +1,1087 @@
-\chapter{Attention Mechanism}
+% ================================================================
+% Extended chapter: Attention Mechanisms and the Transformer
+% Requires in the parent document's preamble:
+% \usepackage{amsmath,amssymb,bm,booktabs,tabularx,graphicx,xcolor,tikz,pgfplots,svg}
+% \usetikzlibrary{arrows.meta,positioning,calc,fit,matrix}
+% \pgfplotsset{compat=1.18}
+% Optional: original SVG assets in Images/attention/ are used if present;
+% otherwise diagrams defined below are compiled directly with TikZ.
+% ================================================================
+\chapter{Attention Mechanisms and the Transformer}
+\label{chap:attention-transformer}
 
-\section{The Motivation: Breaking the Bottleneck}
+\section{The Motivation: Breaking the Encoder--Decoder Bottleneck}
+\label{sec:attention-motivation}
 
-In the Encoder-Decoder architectures we studied previously (Seq2Seq), the entire input sequence (whether it's a 5-word sentence or a 100-word paragraph) must be compressed into a \textbf{single fixed-length vector} $\mathbf{c}$ (the final hidden state).
+Attention should first be understood not as an alternative to an encoder or a decoder, but as a mechanism that lets one part of a neural network selectively retrieve information from another part. To understand why it is useful and, more importantly, exactly where it is positioned inside a network, we start from a classical recurrent encoder--decoder architecture and progressively introduce attention without changing the underlying translation task.
 
-\begin{itemize}
-    \item \textbf{The Bottleneck:} This vector $\mathbf{c}$ is a bottleneck. It is mathematically difficult for a single vector to preserve all the fine-grained details of the beginning of a long sequence.
-    \item \textbf{The Human Analogy:} This is like trying to translate a book by reading the whole chapter, closing the book, and then trying to write the translation from memory. You will forget details.
-    \item \textbf{The Solution (Attention):} Instead of closing the book, \textbf{Attention} allows the model to keep the book open. At every word it writes (decodes), it can look back ("attend") to the specific parts of the source text that are relevant right now.
-\end{itemize}
+\subsection{A Running Example Used Throughout the Chapter}
+\label{subsec:running-example}
 
-\section{The Core Intuition: Weighted Average}
+We will retain the same translation problem from the first equation through the final Transformer. Our English input and its intended Italian translation are
+\begin{quote}
+\textbf{Source:} ``The mechanic inspected the engine because it was making noise.''\\
+\textbf{Target:} ``Il meccanico ha ispezionato il motore perch\'e faceva rumore.''
+\end{quote}
+The example is useful for three reasons. First, the English pronoun \emph{it} refers to \emph{the engine}, not to the mechanic: the model must exploit context to resolve that reference. Second, the translation is not a word-for-word substitution; for instance, ``was making noise'' is rendered naturally as ``faceva rumore''. Third, the two languages have different grammatical constructions, so producing the next Italian word may require retrieving information from different parts of the English sentence.
 
-Before diving into Queries and Keys, let's understand the output. Attention is fundamentally a mechanism of \textbf{dynamic weighting}.
-
-Imagine the Encoder produces a set of hidden states for the input sentence "Hello world": $\mathbf{h}_{Hello}$ and $\mathbf{h}_{world}$.
-\begin{itemize}
-    \item When the Decoder wants to predict the first word ("Ciao"), it needs to focus on "Hello".
-    \item The Attention mechanism calculates a \textbf{Context Vector} that is a weighted sum:
-    \[
-    \mathbf{c} = 0.99 \cdot \mathbf{h}_{Hello} + 0.01 \cdot \mathbf{h}_{world}
-    \]
-    \item When the Decoder predicts the second word ("Mondo"), the weights shift dynamically:
-    \[
-    \mathbf{c} = 0.01 \cdot \mathbf{h}_{Hello} + 0.99 \cdot \mathbf{h}_{world}
-    \]
-\end{itemize}
-The "Attention Score" is simply the number (0.99 or 0.01) that tells us how relevant an input is to the current output.
-
-\section{Queries, Keys, and Values (Q, K, V)}
-
-To calculate these weights systematically, we use the concepts of Query, Key, and Value. This is the part that often feels abstract. Let's make it concrete using the "Translation" example.\footnote{For a visualized explanation of these concepts, see this excellent video: \url{https://www.youtube.com/watch?v=KMHkbXzHn7s}}
-
-\begin{figure}[h]
+To make the operations explicit, we will initially assume word-level tokenization. Real systems often employ subword tokenization; the mathematics remains unchanged, while the indices refer to subword tokens instead of whole words.
+\begin{table}[htbp]
     \centering
-    \includesvg[width=0.7\textwidth]{Images/attention/qkv.svg}
-    \caption{The Database Analogy. The Query is matched against Keys to compute weights, which are then used to sum the Values.}
-    \label{fig:qkv}
+    \small
+    \caption{Token positions for the running English sentence. These indices will be reused in the attention examples.}
+    \label{tab:source-tokens}
+    \begin{tabular}{@{}l*{11}{c}@{}}
+        \toprule
+        Position $i$ & 1 & 2 & 3 & 4 & 5 & 6 & 7 & 8 & 9 & 10 & 11 \\
+        \midrule
+        Token $x_i$ & The & mechanic & inspected & the & engine & because & it & was & making & noise & . \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The input contains $T=11$ tokens. The target can be tokenized as
+\begin{equation}
+    Y=(\text{Il},\text{meccanico},\text{ha},\text{ispezionato},\text{il},
+    \text{motore},\text{perch\'e},\text{faceva},\text{rumore},\text{.},\langle\mathrm{eos}\rangle).
+    \label{eq:target-sequence}
+\end{equation}
+The initial decoder input is a beginning-of-sequence token $\langle\mathrm{bos}\rangle$. When we later analyze the generation of \emph{motore}, the decoder has already produced ``Il meccanico ha ispezionato il''; when it generates \emph{rumore}, it has already produced ``Il meccanico ha ispezionato il motore perch\'e faceva''. No single fixed attention pattern should be expected to be optimal at both steps.
+
+\subsection{Encoder--Decoder Without Attention}
+
+Consider first the classical recurrent sequence-to-sequence (Seq2Seq) architecture. The encoder reads the English sentence one token at a time. At each position $i$, it receives the embedding $\mathbf{x}_i$ of the current source token and its previous hidden state $\mathbf{h}_{i-1}$, and produces a new hidden state:
+\begin{equation}
+    \mathbf{h}_i = f_{\mathrm{enc}}(\mathbf{x}_i,\mathbf{h}_{i-1}),
+    \qquad \mathbf{c}=\mathbf{h}_T.
+    \label{eq:basic-rnn-encoder}
+\end{equation}
+At the end of the sequence, the final hidden state $\mathbf{h}_T$ is used as a single representation of the entire English sentence. This is the \emph{context vector} $\mathbf{c}$ that the decoder receives.
+
+The decoder is another recurrent network. It may initialize its hidden state from $\mathbf{h}_T$ and, in the implementation considered here, receives three pieces of information at each step $t$: its previous hidden state $\mathbf{s}_{t-1}$, the embedding of the previous target token $y_{t-1}$, and the same fixed context vector $\mathbf{c}$. It updates its state and predicts the next target token:
+\begin{equation}
+    \mathbf{s}_t=f_{\mathrm{dec}}\bigl([E_{\mathrm{tgt}}(y_{t-1});\mathbf{c}],\mathbf{s}_{t-1}\bigr),
+    \qquad
+    p(y_t\mid y_{<t},X)=\operatorname{softmax}(W_o\mathbf{s}_t+\mathbf{b}_o).
+    \label{eq:basic-rnn-decoder}
+\end{equation}
+Here $[\,;\,]$ denotes vector concatenation, $X$ is the complete source sequence, and $E_{\mathrm{tgt}}$ is the target embedding function.
+
+Imagine that the decoder has already generated \emph{Il meccanico ha ispezionato il} and is about to generate \emph{motore}. It receives the fixed context $\mathbf{c}=\mathbf{h}_{11}$, just as it did when generating \emph{meccanico} and just as it will when generating \emph{rumore}. The decoder state changes, but the representation of the English sentence supplied to it does not. In particular, it does not have direct access to $\mathbf{h}_5$, the encoder state at the position of \emph{engine}, or to $\mathbf{h}_{10}$, the state at the position of \emph{noise}.
+
+A fixed context does not imply that the encoder remembers only the final word: the final state can encode information about all preceding tokens, and LSTMs or GRUs can preserve useful information over long intervals. Rather, the bottleneck is that all information the decoder might need from a potentially very long source must be compressed into a vector of fixed width. It is like reading a document, closing it, and then translating it entirely from memory.
+
+\subsection{Encoder--Decoder With Attention: Where Does Attention Go?}
+\label{subsec:where-attention-goes}
+
+Attention changes the way information is transferred from the encoder to the decoder. It does not replace either recurrent network. The encoder still processes the English sentence sequentially, producing $\mathbf{h}_1,\ldots,\mathbf{h}_{11}$, but now preserves all of these states instead of exposing only its final state. The decoder still predicts Italian tokens one at a time, but it can retrieve a different combination of encoder states before each recurrent update.
+
+The attention mechanism is therefore positioned \emph{between the encoder outputs and the recurrent decoder update}, as illustrated in Fig.~\ref{fig:bottleneck-vs-attention}. It has two inputs: all the encoder states, which contain information about the source, and the previous decoder state $\mathbf{s}_{t-1}$, which describes the decoding history. Its output is a context vector $\mathbf{c}_t$ adapted to step $t$.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[
+        >=Latex, font=\small,
+        b/.style={draw=black!50, rounded corners=2pt, align=center, minimum height=.88cm, inner sep=4pt},
+        f/.style={->,thick,draw=black!70},
+        context/.style={f,draw=teal!75!black},
+        state/.style={f,draw=blue!70!black}]
+        % Fixed-context architecture
+        \node[anchor=west,font=\small\bfseries] at (-.2,1.60) {(a) Recurrent encoder--decoder without attention};
+        \node[b,fill=blue!7,text width=2.3cm] (enc1) at (1.3,0) {RNN encoder\\$\mathbf{h}_1,\ldots,\mathbf{h}_{11}$};
+        \node[b,fill=orange!10,text width=2.25cm] (fixed) at (4.65,0) {Fixed context\\$\mathbf{c}=\mathbf{h}_{11}$};
+        \node[b,fill=blue!7,text width=2.2cm] (dec1) at (8,0) {RNN decoder\\$\mathbf{s}_t$};
+        \node[font=\scriptsize,align=center] (prev1) at (8,1.0) {$\mathbf{s}_{t-1},\;E_{\mathrm{tgt}}(y_{t-1})$};
+        \node[font=\scriptsize] (out1) at (8,-.93) {Predict $y_t$};
+        \draw[f] (enc1) -- (fixed);
+        \draw[f] (fixed) -- (dec1);
+        \draw[state] (prev1) -- (dec1);
+        \draw[f] (dec1) -- (out1);
+        \node[font=\scriptsize,text=black!70,align=center,text width=3.0cm] at (4.65,-.93) {Same context at every step};
+
+        % Attention-augmented architecture
+        \node[anchor=west,font=\small\bfseries] at (-.2,-1.70) {(b) Recurrent encoder--decoder with attention};
+        \node[b,fill=blue!7,text width=2.3cm] (enc2) at (1.3,-3.3) {RNN encoder\\$\mathbf{h}_1,\ldots,\mathbf{h}_{11}$};
+        \node[b,fill=teal!10,text width=2.25cm] (attention) at (4.65,-3.3) {Attention\\$\mathbf{c}_t=\sum_i\alpha_{t,i}\mathbf{h}_i$};
+        \node[b,fill=blue!7,text width=2.2cm] (dec2) at (8,-3.3) {RNN decoder\\$\mathbf{s}_t$};
+        \node[font=\scriptsize] (s) at (4.65,-2.36) {$\mathbf{s}_{t-1}$};
+        \node[font=\scriptsize] (emb) at (8,-2.36) {$E_{\mathrm{tgt}}(y_{t-1})$};
+        \node[font=\scriptsize] (out2) at (8,-4.23) {Predict $y_t$};
+        \draw[context] (enc2) -- (attention);
+        \draw[context] (attention) -- node[above,font=\scriptsize]{$\mathbf{c}_t$} (dec2);
+        \draw[state] (s) -- (attention);
+        \draw[state] (s.east) -| ([xshift=-7mm]dec2.north);
+        \draw[state] (emb) -- (dec2);
+        \draw[f] (dec2) -- (out2);
+        \node[font=\scriptsize,text=black!70,align=center,text width=3.0cm] at (4.65,-4.23) {New context at each step};
+    \end{tikzpicture}
+    \caption{Position of attention in a recurrent encoder--decoder. In (a), the encoder compresses the source into one fixed vector. In (b), the previous decoder state is used both in the recurrent update and to retrieve a context from all encoder states. The retrieved context is then fed to the decoder before predicting the next token. Initialization and inter-step recurrence are omitted from the drawing for clarity.}
+    \label{fig:bottleneck-vs-attention}
 \end{figure}
 
-\subsection{1. The Query ($\mathbf{q}$): "What do I need?"}
-The Query represents the \textbf{current state of the Decoder}.
-\begin{itemize}
-    \item It is the vector that asks the question.
-    \item \textit{Example:} The Decoder has just generated "Ciao". Its hidden state ($\mathbf{q}$) represents the concept: "I have just said 'Hello', what is the subject of the sentence?"
-\end{itemize}
-
-\subsection{2. The Key ($\mathbf{k}$): "What defines this input?"}
-The Keys represent the \textbf{Encoder states} serving as labels/addresses.
-\begin{itemize}
-    \item Every word in the input ("Hello", "World") has a Key vector.
-    \item The Key is used \textit{only} for comparison. It answers: "Does this input match the Query?"
-\end{itemize}
-
-\subsection{3. The Value ($\mathbf{v}$): "What is the content?"}
-The Values are also the \textbf{Encoder states}, but they represent the actual content we want to extract.
-\begin{itemize}
-    \item Once we decide a word is relevant (Key matches Query), we take its Value to build our context vector.
-    \item \textit{Note:} In many simple models, Key and Value are the same vector (the hidden state $\mathbf{h}$), but conceptually they serve different roles (Address vs. Payload).
-\end{itemize}
-
-\section{The Mathematical Steps}
-
-The Attention mechanism is a 3-step process performed at every single decoding step.
-
-\begin{figure}[h]
-    \centering
-    \includesvg[width=0.7\textwidth]{Images/attention/attention-output.svg}
-    \caption{Computing the output of attention pooling as a weighted average of values, where weights are computed with the attention scoring function a and the softmax operation.}
-    \label{fig:attention_output}
-\end{figure}
-
-\subsection{Step 1: Alignment Scores (Compatibility)}
-We first measure the similarity between the current Query $\mathbf{q}$ and \textit{every} Key $\mathbf{k}_i$ in the input sequence.
-We use a scoring function $a$:
-\[
-e_i = a(\mathbf{q}, \mathbf{k}_i)
-\]
-\begin{itemize}
-    \item $e_i$ is a raw scalar score (energy). High score = High relevance.
-    \item The function $a$ can be a simple Dot Product or a small Neural Network (we will discuss specific functions in the next chapter).
-\end{itemize}
-
-\subsection{Step 2: Attention Weights (The Distribution)}
-The raw scores $e_i$ can be any real number (negative, positive, large). We need them to be probabilities that sum to 1 so we can perform a weighted average. We apply the \textbf{Softmax} function:
-\[
-\alpha_i = \text{softmax}(e_i) = \frac{\exp(e_i)}{\sum_{j} \exp(e_j)}
-\]
-Here, $\alpha_i$ is the \textbf{Attention Weight}. It tells us exactly how much "attention" to pay to input $i$.
-
-\subsection{Step 3: The Context Vector (Weighted Sum)}
-Finally, we compute the context vector $\mathbf{c}$ by summing the Values $\mathbf{v}_i$, weighted by $\alpha_i$:
-\[
-\mathbf{c} = \sum_{i} \alpha_i \mathbf{v}_i
-\]
-This vector $\mathbf{c}$ contains the relevant information from the input sequence, tailored specifically for the current decoding step. It is then fed into the decoder to predict the next word.
-
-
-\section{Attention Pooling}
-
-We can formalize this selection process mathematically.
-
-\subsection{Nadaraya-Watson Kernel Regression}
-Given a query $x$ (scalar) and data pairs $(x_i, y_i)$, we want to estimate $y$. The Nadaraya-Watson estimator computes the output as a weighted average:
-\[
-f(x) = \sum_{i=1}^n \frac{K(x - x_i)}{\sum_{j=1}^n K(x - x_j)} y_i
-\]
-Here, $K$ is a \textbf{Kernel}. As highlighted in your notes, in this context, \textbf{a kernel is simply a similarity function}. It measures how close the query $x$ is to the key $x_i$.
-\begin{itemize}
-    \item If $x$ is very close to $x_i$, the kernel outputs a high value (large weight).
-    \item If $x$ is far from $x_i$, the kernel outputs near zero (ignore $y_i$).
-\end{itemize}
-
-\subsection{Attention Scoring Functions}
-In deep learning, we replace the fixed mathematical kernel with a learnable function $a(\mathbf{q}, \mathbf{k})$. The attention weights $\alpha$ are computed by applying a \textbf{Softmax} over the scores:
-\[
-\alpha(\mathbf{q}, \mathbf{k}_i) = \text{softmax}(a(\mathbf{q}, \mathbf{k}_i)) = \frac{\exp(a(\mathbf{q}, \mathbf{k}_i))}{\sum_j \exp(a(\mathbf{q}, \mathbf{k}_j))}
-\]
-The final output is $\sum_i \alpha(\mathbf{q}, \mathbf{k}_i) \mathbf{v}_i$.
-
-We use two main types of scoring functions:
-
-\subsubsection{1. Additive Attention (Bahdanau)}
-Used when query and key vectors have different lengths. We concatenate them (or add them after linear projection) and pass them through a Tanh activation and a single linear layer $\mathbf{w}_v$:
-\[
-a(\mathbf{q}, \mathbf{k}) = \mathbf{w}_v^\top \tanh(\mathbf{W}_q \mathbf{q} + \mathbf{W}_k \mathbf{k})
-\]
-
-\subsubsection{2. Scaled Dot-Product Attention}
-
-More efficient computationally. It assumes queries and keys have the same dimension $d$. We simply take the dot product:
-\[
-a(\mathbf{q}, \mathbf{k}) = \frac{\mathbf{q}^\top \mathbf{k}}{\sqrt{d}}
-\]
-\textbf{Scaling by $1/\sqrt{d}$:} As highlighted, we divide by the square root of the dimension. Without this, for large $d$, the dot product can become very large. This pushes the Softmax function into regions where gradients are extremely small (vanishing gradients), killing the learning process.
-
-\section{The Bahdanau Attention Mechanism}
-
-This was the breakthrough architecture for Seq2Seq learning.
-
-\subsection{Context Variable per Step}
-In standard Seq2Seq, the decoder relies on a single static context vector $\mathbf{c}$ (the last encoder state).
-In Bahdanau Attention, the context variable $\mathbf{c}_t$ is recomputed at \textbf{every decoding time step} $t'$.
+For a Bahdanau-style recurrent attention model, the steps performed at each target position are:
 \begin{enumerate}
-    \item \textbf{Query:} The decoder's hidden state from the \textit{previous} step $\mathbf{s}_{t'-1}$.
-    \item \textbf{Keys/Values:} The encoder hidden states $\mathbf{h}_1, \dots, \mathbf{h}_T$.
-    \item \textbf{Score:} We calculate how well $\mathbf{s}_{t'-1}$ aligns with each encoder state $\mathbf{h}_i$.
-    \item \textbf{Update:} The weighted sum becomes the new context $\mathbf{c}_{t'}$, which is fed into the decoder to generate the next word.
+    \item Take the previous decoder state $\mathbf{s}_{t-1}$, which represents the output history.
+    \item Compare this state with each encoder state $\mathbf{h}_i$ to determine its relevance to the current decoding step.
+    \item Convert the relevance scores into weights $\alpha_{t,i}$, and use them to combine the encoder states into a new context vector:
+    \begin{equation}
+        \mathbf{c}_t=\sum_{i=1}^{T}\alpha_{t,i}\mathbf{h}_i,
+        \qquad \sum_{i=1}^{T}\alpha_{t,i}=1.
+        \label{eq:intuitive-rnn-attention}
+    \end{equation}
+    \item Feed the resulting context vector into the recurrent decoder along with the previous token embedding and decoder state:
+    \begin{equation}
+        \mathbf{s}_t=f_{\mathrm{dec}}\bigl(
+        [E_{\mathrm{tgt}}(y_{t-1});\mathbf{c}_t],\mathbf{s}_{t-1}\bigr).
+        \label{eq:intuitive-attention-decoder}
+    \end{equation}
+    \item Predict the next target token from the updated decoder state.
 \end{enumerate}
-This allows the model to "align" translation: when generating the 3rd word in English, it focuses specifically on the 3rd word of the French source.
+Notice that the recurrent decoder has not fundamentally changed: the only difference from Eq.~\eqref{eq:basic-rnn-decoder} is that the fixed vector $\mathbf{c}$ has been replaced by the dynamically computed vector $\mathbf{c}_t$. Attention is not itself responsible for predicting the target word; it supplies the decoder with information that helps it make that prediction.
 
-\section{Multi-Head Attention}
+\paragraph{Generating \emph{motore} versus \emph{rumore}.}
+At step $t=6$, the decoder has generated \emph{Il meccanico ha ispezionato il}. Its previous state can be used to assign a larger weight to the representation associated with \emph{engine}, at source position 5. At step $t=9$, the decoder has generated \emph{Il meccanico ha ispezionato il motore perch\'e faceva}, and its new state may instead assign a larger weight to \emph{noise}, at source position 10. For instance, using purely illustrative values consistent with Table~\ref{tab:qualitative-alignments},
+\begin{align}
+    \mathbf{c}_6 &= 0.82\,\mathbf{h}_5
+        + \sum_{i\neq5}\alpha_{6,i}\mathbf{h}_i,
+        & &\text{predicting \emph{motore}},\\
+    \mathbf{c}_9 &= 0.78\,\mathbf{h}_{10}
+        + \sum_{i\neq10}\alpha_{9,i}\mathbf{h}_i,
+        & &\text{predicting \emph{rumore}}.
+\end{align}
+The remaining weights sum to $0.18$ and $0.22$, respectively. Both steps retrieve information from the \emph{same encoder states}; the difference is how those states are weighted. These weights are neither manually assigned in an actual model nor probabilities of output words. They are dynamically computed by a differentiable attention mechanism.
 
+\subsection{What Attention Changes---and What Remains Recurrent}
 
+The fixed-context bottleneck has now been substantially alleviated: instead of requiring a single representation to serve every decoding step, the model can access all encoder states whenever it needs them. Nevertheless, the mechanism introduced here does not eliminate the recurrent architecture. The encoder states still need to be computed sequentially, because $\mathbf{h}_i$ depends on $\mathbf{h}_{i-1}$, and the decoder still requires its previous hidden state. For $j<i$, the chain rule gives
+\begin{equation}
+    \frac{\partial\mathbf{h}_i}{\partial\mathbf{h}_j}
+    =\frac{\partial\mathbf{h}_i}{\partial\mathbf{h}_{i-1}}
+      \frac{\partial\mathbf{h}_{i-1}}{\partial\mathbf{h}_{i-2}}
+      \cdots
+      \frac{\partial\mathbf{h}_{j+1}}{\partial\mathbf{h}_j}.
+    \label{eq:rnn-jacobian-product}
+\end{equation}
+Repeated contraction or expansion of Jacobians can contribute to vanishing or exploding gradients. Gated recurrent architectures mitigate this, but they retain inherently sequential recurrent dependencies. As we will see later, the Transformer goes one step further by also using attention \emph{inside} the encoder and decoder in place of recurrent information exchange.
 
-Instead of having a single attention mechanism that focuses on one thing, we want the model to be able to focus on multiple aspects of the input simultaneously (e.g., one head focuses on grammar, another on semantic relationship, another on punctuation).
+Before studying that architecture, however, we need to understand precisely how the attention weights are obtained and how the context vector is computed.
 
-\subsection{Mechanism}
-We project the queries, keys, and values into $h$ different subspaces using learnable linear projections. We then perform attention independently in each subspace (Head).
-\[
-\text{Head}_i = \text{Attention}(\mathbf{Q}\mathbf{W}_i^Q, \mathbf{K}\mathbf{W}_i^K, \mathbf{V}\mathbf{W}_i^V)
-\]
-Finally, we concatenate the outputs of all heads and project them back to the original dimension with a final matrix $\mathbf{W}^O$.
-\begin{itemize}
-    \item This allows the model to capture diverse dependencies in parallel.
-\end{itemize}
+\section{The Core Intuition: What Exactly Is Weighted?}
+\label{sec:attention-weighted-average}
 
-\section{Self-Attention and Positional Encoding}
+The output of an attention mechanism is generally \emph{not} an output word, a classification, or a new set of trainable parameters. Its immediate output is a \emph{context vector}: a weighted combination of vectors carrying information. If a source provides values $\mathbf{v}_1,\ldots,\mathbf{v}_T$, attention creates
+\begin{equation}
+    \boxed{\mathbf{c}_t=\sum_{i=1}^{T}\alpha_{t,i}\mathbf{v}_i},\qquad
+    \alpha_{t,i}\geq 0,\qquad \sum_{i=1}^{T}\alpha_{t,i}=1.
+    \label{eq:attention-core}
+\end{equation}
+The scalar $\alpha_{t,i}$ multiplies the \emph{entire value vector} $\mathbf{v}_i$, not an individual coordinate or a word string. Thus, if $\mathbf{v}_i\in\mathbb{R}^{d_v}$, then $\alpha_{t,i}\mathbf{v}_i\in\mathbb{R}^{d_v}$, and the sum is another vector in $\mathbb{R}^{d_v}$. The nonnegative weights summing to one form a convex combination of value vectors. They are better described as \emph{attention weights} than as probabilities of generating specific target words.
 
-\subsection{Self-Attention}
-So far, queries came from the decoder and keys/values from the encoder. In \textbf{Self-Attention}, the Queries, Keys, and Values all come from the \textbf{same} source (e.g., the input sentence attending to itself).
-\begin{itemize}
-    \item Every word in the sentence "looks at" every other word to understand context (e.g., "bank" looks at "river" to know it's not a financial bank).
-    \item \textbf{Comparison:}
-    \begin{itemize}
-        \item \textbf{CNNs:} Local receptive field. Fast (parallelizable).
-        \item \textbf{RNNs:} Global receptive field (eventually), but sequential (slow, can't parallelize).
-        \item \textbf{Self-Attention:} Global receptive field ($O(1)$ path length). Highly parallelizable. Computationally expensive if sequence length $n$ is huge ($n^2$ complexity).
-    \end{itemize}
-\end{itemize}
+For our translation, the decoder might put substantial weight on the encoder representation at source position $5$ (\emph{engine}) when generating the Italian word \emph{motore}. Later, when generating \emph{rumore}, it might focus more strongly on the representation at position $10$ (\emph{noise}). The vectors at all source positions remain available; it is the relevance distribution that changes. The representation at an input position can contain information about neighboring words, so a high weight on \emph{engine} should not be interpreted as a literal dictionary lookup.
 
-\subsection{Positional Encoding}
-Self-attention is \textbf{permutation invariant}. If we shuffle the words in the input, the attention outputs would be identical (just shuffled). The model has no inherent concept of "order" or "sequence".
-
-To fix this, we \textbf{inject} position information by adding a fixed vector to each input embedding:
-\[
-\mathbf{x}_i + \mathbf{p}_i
-\]
-\begin{itemize}
-    \item $\mathbf{p}_i$ is the positional encoding vector for position $i$.
-    \item We typically use Sine and Cosine functions of different frequencies. This allows the model to easily learn relative positions (linear functions can map $PE_{pos}$ to $PE_{pos+k}$).
-\end{itemize}
-
-\section{The Transformer Architecture}
-
-\begin{figure}[h]
+\begin{table}[htbp]
     \centering
-    \includesvg[width=0.5\textwidth]{Images/attention/transformer.svg}
-    \caption{The transformer architecture.}
-    \label{fig:transformer}
+    \small
+    \caption{Illustrative attention \emph{mass} allocated to selected source tokens when generating different Italian target tokens. ``Other'' combines all seven remaining source positions; these are not measured model outputs.}
+    \label{tab:qualitative-alignments}
+    \begin{tabular}{@{}lrrrrr@{}}
+        \toprule
+        Target step & mechanic (2) & engine (5) & it (7) & noise (10) & Other \\
+        \midrule
+        meccanico & 0.82 & 0.04 & 0.03 & 0.03 & 0.08 \\
+        motore    & 0.04 & 0.82 & 0.06 & 0.04 & 0.04 \\
+        faceva    & 0.04 & 0.45 & 0.35 & 0.08 & 0.08 \\
+        rumore    & 0.02 & 0.08 & 0.05 & 0.78 & 0.07 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The change from one row to the next explains why attention is \emph{dynamic}. The same decoder architecture computes a new distribution for each step using the decoder's current information needs. We must also distinguish three quantities that are often all called ``weights'': (i) the learned network parameters, such as $W_Q$ and $W_K$; (ii) the unnormalized \emph{scores} obtained by comparing a query to keys; and (iii) the normalized \emph{attention weights} $\alpha_{t,i}$ that multiply values. Only the last quantity enters the weighted average directly.
+
+\section{Queries, Keys, and Values: A Differentiable Retrieval System}
+\label{sec:qkv}
+
+A database provides a useful mental model.\footnote{A supplementary video illustration of queries, keys, and values is available at \url{https://www.youtube.com/watch?v=KMHkbXzHn7s}.} Each stored item has a \emph{key} used to identify or retrieve it and a \emph{value} containing the information to return. A \emph{query} represents the information being requested. Neural attention replaces exact database lookup with differentiable similarity-based retrieval. Instead of selecting one matching item, it may combine many values in different proportions.
+
+\begin{figure}[htbp]
+    \centering
+    \IfFileExists{Images/attention/qkv.svg}{%
+        \includesvg[width=0.77\textwidth]{Images/attention/qkv}%
+    }{%
+        \begin{tikzpicture}[>=Latex, font=\small, node distance=0.85cm, b/.style={draw=black!45,rounded corners,align=center,minimum height=.77cm,minimum width=2.55cm}, f/.style={->,thick}]
+            \node[b,fill=blue!8] (q) at (0,1.35) {Query $\mathbf{q}_t$\\decoder need};
+            \node[b,fill=orange!9] (k) at (4.0,1.35) {Keys $\mathbf{k}_i$\\matching descriptors};
+            \node[b,fill=teal!9] (v) at (8.0,1.35) {Values $\mathbf{v}_i$\\retrieved content};
+            \node[b,fill=blue!5] (sc) at (2.0,-.35) {Scores $e_{t,i}$\\and softmax};
+            \node[b,fill=teal!5] (sum) at (6.25,-.35) {Weighted sum\\$\sum_i \alpha_{t,i}\mathbf{v}_i$};
+            \node[b,fill=green!7] (c) at (6.25,-2.0) {Context $\mathbf{c}_t$\\to decoder};
+            \draw[f] (q.south) -- (sc.north west);
+            \draw[f] (k.south) -- (sc.north east);
+            \draw[f] (sc.east) -- node[above,font=\scriptsize] {$\alpha_{t,i}$} (sum.west);
+            \draw[f] (v.south) -- (sum.north east);
+            \draw[f] (sum) -- (c);
+        \end{tikzpicture}%
+    }
+    \caption{Attention as differentiable retrieval: queries and keys determine the coefficients, while values are weighted and summed to produce the context.}
+    \label{fig:qkv-retrieval}
 \end{figure}
 
-The Transformer (2017) discards RNNs entirely, relying solely on Attention and MLPs.
+\subsection{The Query: What Is Needed at This Step?}
 
-\subsection{Encoder-Decoder Structure}
-\begin{itemize}
-    \item \textbf{Encoder:} A stack of blocks. Each block has a \textbf{Multi-Head Self-Attention} layer followed by a \textbf{Position-wise Feed-Forward Network} (MLP). Residual connections and Layer Normalization are used around each sub-layer.
-    \item \textbf{Decoder:} Similar to the encoder, but with two attention layers per block:
-    \begin{enumerate}
-        \item \textbf{Masked Self-Attention:} Attends to the decoder's own past outputs. We "mask" future positions (set attention scores to $-\infty$) so the model can't cheat by looking at words it hasn't predicted yet.
-        \item \textbf{Encoder-Decoder Attention:} Queries come from the decoder, Keys/Values come from the Encoder stack.
-    \end{enumerate}
-\end{itemize}
+In recurrent encoder--decoder attention, the query for output step $t$ is usually obtained from the decoder's \emph{previous} hidden state $\mathbf{s}_{t-1}$. For example, once the decoder has generated ``Il meccanico ha ispezionato il'', its state contains information about that preceding target prefix. It may therefore produce a query that is compatible with encoder information associated with \emph{engine}, helping the model generate \emph{motore}. Queries are vectors, however, not explicit natural-language questions, and we should not assume that an individual coordinate corresponds to the concept ``engine''.
+
+In a general projected implementation,
+\begin{equation}
+    \mathbf{q}_t=W_Q\mathbf{s}_{t-1} \in\mathbb{R}^{d_k}.
+    \label{eq:query-from-decoder}
+\end{equation}
+The projection $W_Q$ is learned during training. In the original Bahdanau formulation, the unprojected decoder state can be treated as the query, with a separate learned query projection inside the additive scoring function.
+
+\subsection{The Key: How Is an Input Position Matched?}
+
+Every accessible source position has a key $\mathbf{k}_i$. A key serves as a learnable descriptor for compatibility scoring: a query that matches it well should assign a relatively high score to that position. In encoder--decoder attention, keys may be the recurrent encoder states themselves or learned projections of those states,
+\begin{equation}
+    \mathbf{k}_i=W_K\mathbf{h}_i\in\mathbb{R}^{d_k}.
+    \label{eq:keys-encoder}
+\end{equation}
+Keys are used to compute relevance scores; they are not the vectors that are directly averaged in the final attention output. The distinction becomes useful when keys and values have different dimensions.
+
+\subsection{The Value: What Information Is Retrieved?}
+
+The value $\mathbf{v}_i$ is the representation whose information is passed to the context vector. In a projected implementation,
+\begin{equation}
+    \mathbf{v}_i=W_V\mathbf{h}_i\in\mathbb{R}^{d_v}.
+    \label{eq:values-encoder}
+\end{equation}
+The roles differ even when a simple architecture sets $\mathbf{k}_i=\mathbf{v}_i=\mathbf{h}_i$. The key controls whether the item is attended to; the value determines what information it contributes once attended to. We may have $d_v\neq d_k$, because values never enter the query--key dot product.
+
+\section{The Mathematics of Attention: Scores, Weights, and Context}
+\label{sec:attention-math}
+
+With one query $\mathbf{q}_t$ and $T$ key--value pairs $(\mathbf{k}_i,\mathbf{v}_i)$, attention can be implemented in three explicit stages: compute compatibility scores, normalize the scores to weights, and combine the values. At a given decoder step, each stage is a differentiable operation.
+
+\begin{figure}[htbp]
+    \centering
+    \IfFileExists{Images/attention/attention-output.svg}{%
+        \includesvg[width=.75\textwidth]{Images/attention/attention-output}%
+    }{%
+        \begin{tikzpicture}[>=Latex, font=\small, b/.style={draw=black!40,rounded corners=2pt,fill=blue!5,align=center,minimum width=2.6cm,minimum height=1cm}, f/.style={->,thick}]
+            \node[b] (scores) at (0,0) {\textbf{1. Scores}\\$e_{t,i}=a(\mathbf{q}_t,\mathbf{k}_i)$};
+            \node[b,fill=orange!8] (soft) at (4,0) {\textbf{2. Weights}\\$\alpha_{t,:}=\mathrm{softmax}(e_{t,:})$};
+            \node[b,fill=teal!8] (combine) at (8,0) {\textbf{3. Context}\\$\mathbf{c}_t=\sum_i\alpha_{t,i}\mathbf{v}_i$};
+            \draw[f] (scores)--(soft);
+            \draw[f] (soft)--(combine);
+        \end{tikzpicture}%
+    }
+    \caption{The computational pipeline of attention pooling. Normalized weights are determined by queries and keys, then applied to values.}
+    \label{fig:attention-computation}
+\end{figure}
+
+\subsection{Stage 1: Compatibility Scores}
+
+A scoring function $a$ measures how compatible the current query is with each key:
+\begin{equation}
+    e_{t,i}=a(\mathbf{q}_t,\mathbf{k}_i).
+    \label{eq:alignment-score}
+\end{equation}
+The scalar $e_{t,i}$ is often called an \emph{alignment score}, \emph{compatibility score}, or \emph{energy}. It is not yet a normalized attention weight. A high score indicates greater compatibility relative to the other keys under the scoring rule. A common choice is the scaled dot product $a(\mathbf{q},\mathbf{k})=\mathbf{q}^{\mathsf T}\mathbf{k}/\sqrt{d_k}$; another is additive attention, discussed later.
+
+\subsection{Stage 2: Normalized Attention Weights}
+
+The compatibility scores are real numbers and may be negative or very large. Softmax converts them to nonnegative normalized coefficients:
+\begin{equation}
+    \alpha_{t,i}=\frac{\exp(e_{t,i})}{\sum_{j=1}^{T}\exp(e_{t,j})},
+    \qquad \sum_{i=1}^{T}\alpha_{t,i}=1.
+    \label{eq:attention-softmax}
+\end{equation}
+Unlike a hard lookup, all positions can contribute. A row with one large score will usually concentrate its weight on that position; similar scores will spread weight across several positions. In practice, padding positions or prohibited future positions must be excluded by a mask, typically by adding a very large negative value to the corresponding logits before softmax. For numerical stability, implementations subtract the maximum valid score before exponentiation.
+
+\subsection{Stage 3: Weighted Values}
+
+The normalized weights multiply the values:
+\begin{equation}
+    \mathbf{c}_t=\alpha_{t,1}\mathbf{v}_1+\cdots+\alpha_{t,T}\mathbf{v}_T.
+    \label{eq:attention-context}
+\end{equation}
+No vocabulary probabilities have been computed at this point. The context is a learned feature vector that must still be incorporated into a decoder (or, in self-attention, into the updated source representation). Its coordinates usually have no fixed human-readable interpretation.
+
+\subsection{The Matrix Form and Tensor Dimensions}
+
+Instead of computing one query at a time, we can stack $m$ queries into $Q\in\mathbb{R}^{m\times d_k}$, $n$ keys into $K\in\mathbb{R}^{n\times d_k}$, and the corresponding values into $V\in\mathbb{R}^{n\times d_v}$. Scaled dot-product attention is
+\begin{equation}
+    \boxed{\operatorname{Attention}(Q,K,V)
+    =\underbrace{\operatorname{softmax}\!\left(\frac{QK^{\mathsf T}}{\sqrt{d_k}}+M\right)}_{A\in\mathbb{R}^{m\times n}}\,V},
+    \label{eq:matrix-attention}
+\end{equation}
+where softmax acts along each row and $M$ is an optional additive mask containing zero at allowed positions and $-\infty$ at disallowed ones. The output has dimension $m\times d_v$. The multiplication $QK^{\mathsf T}$ creates an $m\times n$ similarity matrix; the multiplication $AV$ applies every row of the resulting attention distribution to all values. Thus, the coefficients can be understood exactly as the entries of a matrix that mixes information across sequence positions.
+
+\subsection{A Fully Worked Numerical Retrieval Example}
+\label{subsec:worked-numeric-attention}
+
+We now make the running translation numerically explicit. The real source contains 11 tokens, but to keep arithmetic inspectable we define a \emph{restricted four-slot pedagogical memory} consisting of the source representations at positions $2,5,7,10$: \emph{mechanic}, \emph{engine}, \emph{it}, and \emph{noise}. This smaller system is not a trained network and is not claimed to be an exact truncation of an 11-token softmax. It is a stand-alone toy version of the same retrieval calculation; the actual model attends over all valid source tokens.
+
+Take $d_k=4$ and $d_v=3$. For transparent arithmetic let the key vectors form the identity matrix:
+\begin{equation}
+    K=\begin{bmatrix}1&0&0&0\\0&1&0&0\\0&0&1&0\\0&0&0&1\end{bmatrix},\qquad
+    V=\begin{bmatrix}1&0&1\\0&2&1\\1&1&0\\0&1&2\end{bmatrix}.
+    \label{eq:toy-keys-values}
+\end{equation}
+The row order is $(\text{mechanic},\text{engine},\text{it},\text{noise})$. The three coordinates of each value are arbitrary learned-feature placeholders, \emph{not} hand-engineered linguistic variables. One-hot keys are chosen only so every score can be verified by inspection; real keys are typically dense vectors.
+
+When the decoder is about to produce the sixth target token, \emph{motore}, choose the illustrative query
+\begin{equation}
+    \mathbf{q}_6=\sqrt{4}\,\ln(16)\,[0,1,0,0]=2\ln(16)\,[0,1,0,0].
+    \label{eq:toy-query-engine}
+\end{equation}
+The scaled dot-product scores are
+\begin{equation}
+    \mathbf{e}_6=\frac{\mathbf{q}_6K^{\mathsf T}}{\sqrt{4}}=[0,\ln(16),0,0].
+    \label{eq:toy-scores-engine}
+\end{equation}
+Exponentiating and normalizing gives an exact expression for the weights:
+\begin{equation}
+    \bm{\alpha}_6=\frac{[1,16,1,1]}{19}
+    \approx [0.0526,0.8421,0.0526,0.0526].
+    \label{eq:toy-weights-engine}
+\end{equation}
+Now the decisive operation takes place: the weights multiply the \emph{values}, not the keys.
+\begin{align}
+    \mathbf{c}_6&=\bm{\alpha}_6 V\\
+    &=\frac{1}{19}\bigl([1,0,1]+16[0,2,1]+[1,1,0]+[0,1,2]\bigr)\\
+    &=\boxed{\left[\frac{2}{19},\frac{34}{19},1\right]}
+      \approx[0.1053,1.7895,1.0000].
+    \label{eq:toy-context-engine}
+\end{align}
+The decoder now receives a three-dimensional feature vector in which the contribution of the \emph{engine} slot dominates. The decoder is still responsible for converting that feature information into a target-word distribution.
+
+Later, at target step $9$, the decoder is about to generate \emph{rumore}. Its previous state differs, so assume the corresponding query has changed to
+\begin{equation}
+    \mathbf{q}_9=2\ln(16)\,[0,0,0,1].
+\end{equation}
+The keys and values are unchanged. Nevertheless, the attention scores, normalized weights, and context all change:
+\begin{equation}
+    \bm{\alpha}_9=\frac{[1,1,1,16]}{19},\qquad
+    \mathbf{c}_9=\boxed{\left[\frac{2}{19},1,\frac{34}{19}\right]}
+    \approx[0.1053,1.0000,1.7895].
+    \label{eq:toy-context-noise}
+\end{equation}
+This is the operational meaning of dynamic attention. The encoder memory need not change. A change in the decoder query changes the weights, which changes the context. A single set of key--value pairs can therefore support multiple target predictions.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Exact results of the four-slot numerical example. Columns are weights over the same memory slots; the rightmost column is the resulting context vector.}
+    \label{tab:toy-attention-weights}
+    \begin{tabular}{@{}lccccc@{}}
+        \toprule
+        Next target token & mechanic & engine & it & noise & Context $\mathbf{c}_t$\\
+        \midrule
+        motore & $1/19$ & $16/19$ & $1/19$ & $1/19$ & $(2,34,19)/19$\\
+        rumore & $1/19$ & $1/19$ & $1/19$ & $16/19$ & $(2,19,34)/19$\\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{How the Context Actually Changes the Decoder Output}
+\label{subsec:decoder-uses-context}
+
+It is not enough to obtain $\mathbf{c}_6$: we must show where it enters the computation. In a generic recurrent decoder, one can write
+\begin{equation}
+    \mathbf{s}_6=\tanh\bigl(W_e E_{\mathrm{tgt}}(y_5)+W_s\mathbf{s}_5+W_c\mathbf{c}_6+\mathbf{b}\bigr).
+    \label{eq:toy-decoder-update}
+\end{equation}
+To illustrate the numerical role of $\mathbf{c}_6$ without reproducing a full GRU's gates, consider a two-dimensional simple recurrent state and the artificial parameters
+\begin{gather}
+    E_{\mathrm{tgt}}(\text{il})=[0.1,0.4]^\mathsf{T},\qquad
+    \mathbf{s}_5=[0.2,-0.1]^\mathsf{T},\qquad W_e=W_s=I_2,\\
+    W_c=\begin{bmatrix}0.2&0.4&0.1\\-0.3&0.2&0.5\end{bmatrix},\qquad
+    \mathbf{b}=\mathbf{0}.
+\end{gather}
+Using the $\mathbf{c}_6$ we just calculated, the pre-activation vector is
+\begin{equation}
+    [0.1,0.4]^\mathsf{T}+[0.2,-0.1]^\mathsf{T}+W_c\mathbf{c}_6
+    \approx[1.1368,1.1263]^\mathsf{T},
+\end{equation}
+and hence
+\begin{equation}
+    \boxed{\mathbf{s}_6\approx[0.8133,0.8098]^\mathsf{T}.}
+\end{equation}
+A learned output projection then converts $\mathbf{s}_6$ to vocabulary logits:
+\begin{equation}
+    \mathbf{z}_6=W_o\mathbf{s}_6+\mathbf{b}_o,\qquad
+    p(y_6\mid y_{<6},X)=\operatorname{softmax}(\mathbf{z}_6).
+\end{equation}
+For illustration only, a restricted three-candidate output layer with logits $(2.2,0.5,0.1)$ for $(\text{motore},\text{rumore},\text{meccanico})$ would produce probabilities approximately $(0.7662,0.1400,0.0938)$. In a real translator the softmax runs over the complete target vocabulary. \emph{These output probabilities are distinct from the attention weights:} attention normalizes across source positions, while the vocabulary softmax normalizes across candidate output tokens.
+
+\subsection{Which Quantities Are Learned?}
+
+The attention weights are \emph{not} independent model parameters that are stored once and assigned permanently to particular words. The encoder, decoder, and projection matrices are learned; the attention weights are recomputed for every input and every query. For scaled dot-product attention the relevant parameters include $W_Q$, $W_K$, and $W_V$, alongside the usual embedding, recurrent, and output parameters. If training changes these matrices or the underlying hidden states, it also changes the attention distribution.
+
+Training typically minimizes teacher-forced next-token cross-entropy, for example
+\begin{equation}
+    \mathcal{L}(\theta)=-\sum_{t=1}^{U}\log p_{\theta}(y_t^{\ast}\mid y_{<t}^{\ast},X),
+    \label{eq:seq2seq-crossentropy}
+\end{equation}
+where $y_t^{\ast}$ are the ground-truth target tokens, $U$ includes the end-of-sequence target when used, and padding terms are excluded by the loss mask. Gradients flow backward through the decoder, through the weighted sum, through softmax and the scoring function, and into the matrices and encoder representations that produced the attention weights. No hand-specified word alignments are required. Attention can learn useful alignments as a consequence of improving translation loss, but a large attention weight is not a guaranteed explanation of the model's linguistic reasoning.
+
+\section{Attention Pooling and Its Connection to Kernel Regression}
+\label{sec:attention-pooling}
+
+Attention can be understood independently of translation. At its most abstract, we have a query $\mathbf{q}$ and a dataset of key--value pairs $\mathcal{D}=\{(\mathbf{k}_i,\mathbf{v}_i)\}_{i=1}^{n}$. The task is to construct an output based on the values most relevant to the query. This is called \emph{attention pooling}, and it connects neural attention to a classical nonparametric estimator.
+
+\subsection{Nadaraya--Watson Kernel Regression}
+
+Suppose observations are scalar input--output pairs $(x_i,y_i)$ and we want to predict $y$ at a new query location $x$. A Nadaraya--Watson estimator forms a weighted average of the observed $y_i$:
+\begin{equation}
+    \widehat{f}(x)=\sum_{i=1}^{n}\underbrace{\frac{\kappa(x,x_i)}{\sum_j\kappa(x,x_j)}}_{\alpha_i(x)}y_i.
+    \label{eq:nadaraya-watson}
+\end{equation}
+The kernel $\kappa(x,x_i)\geq0$ expresses similarity between the query and the observed location. A Gaussian example is
+\begin{equation}
+    \kappa(x,x_i)=\exp\!\left(-\frac{(x-x_i)^2}{2\sigma^2}\right).
+    \label{eq:gaussian-kernel}
+\end{equation}
+Nearby observations have higher influence; distant ones contribute less. The bandwidth $\sigma$ controls how broadly information is pooled. Small $\sigma$ emphasizes near matches, while large $\sigma$ averages more widely.
+
+We can make a numerical connection to our running sentence. Retain the four source positions $x_i=(2,5,7,10)$ associated with \emph{mechanic}, \emph{engine}, \emph{it}, and \emph{noise}, respectively. Imagine that each position carries a synthetic scalar value $y_i=(0.2,1.0,0.8,0.1)$. These values do \emph{not} represent real translations; they serve only to demonstrate the weighting operation. For a query at $x=6$ and $\sigma=2$, the Gaussian weights are approximately
+\begin{equation}
+    \bm{\alpha}(6)\approx(0.0665,0.4335,0.4335,0.0665).
+\end{equation}
+The pooled prediction is
+\begin{equation}
+    \widehat f(6)=\sum_i\alpha_i(6)y_i\approx0.8003.
+\end{equation}
+This has the same \emph{mathematical form} as neural attention: normalized compatibility coefficients multiplying values. The major difference is that this regression kernel used the distance between fixed scalar positions, whereas neural attention learns vector representations and compatibility functions from data. A translation model should not generally treat nearby token indices as automatically more semantically relevant than distant ones.
+
+\subsection{From a Fixed Kernel to Learned Compatibility}
+
+Replace scalar locations with high-dimensional queries and keys and use a scoring function $a_\theta(\mathbf{q},\mathbf{k})$. A positive kernel can be defined as $\kappa_\theta(\mathbf{q},\mathbf{k})=\exp(a_\theta(\mathbf{q},\mathbf{k}))$. Substituting into the normalized estimator gives
+\begin{equation}
+    \alpha_i(\mathbf{q})=\frac{\exp(a_\theta(\mathbf{q},\mathbf{k}_i))}{\sum_j\exp(a_\theta(\mathbf{q},\mathbf{k}_j))},\qquad
+    \operatorname{Attention}(\mathbf{q},\mathcal{D})=\sum_i\alpha_i(\mathbf{q})\mathbf{v}_i.
+\end{equation}
+This reveals the unifying idea: attention is a content-adaptive weighted average in which the similarity metric, the keys, and often the values are learned jointly for the downstream task.
+
+\section{How Compatibility Scores Are Computed}
+\label{sec:attention-scoring}
+
+The basic pooling rule does not specify how to obtain $a(\mathbf{q},\mathbf{k})$. Different choices of scoring function produce different attention mechanisms, although their final weighted-sum operation remains the same. Two especially important choices are additive attention and scaled dot-product attention.
+
+\subsection{Additive Attention (Bahdanau)}
+
+Additive attention compares the decoder query and an encoder key by first projecting them into a common hidden space, adding the projected vectors, applying a nonlinear activation, and projecting the result to a scalar:
+\begin{equation}
+    e_{t,i}=\mathbf{w}_a^{\mathsf T}
+    \tanh(W_q\mathbf{s}_{t-1}+W_k\mathbf{h}_i+\mathbf{b}_a).
+    \label{eq:bahdanau-score}
+\end{equation}
+The matrices $W_q$, $W_k$, the vector $\mathbf{w}_a$, and the optional bias $\mathbf{b}_a$ are trainable parameters. This mechanism is convenient even when the query and key have different original dimensions, because their projections are made compatible before addition. It can also be used when dimensions already match; differing dimensions are not a prerequisite.
+
+For our sentence, at the step when the decoder generates \emph{motore}, the score for the encoder state of \emph{engine} is
+\begin{equation}
+    e_{6,5}=\mathbf{w}_a^{\mathsf T}\tanh(W_q\mathbf{s}_5+W_k\mathbf{h}_5+\mathbf{b}_a),
+\end{equation}
+while the score for \emph{noise} is obtained by replacing $\mathbf{h}_5$ with $\mathbf{h}_{10}$. Softmax compares these scores \emph{relative to the scores at every other valid source position}. There is no explicit rule requiring position $5$ to win; the relevant preference must emerge through the learned representations and parameters.
+
+\subsection{Scaled Dot-Product Attention}
+
+A computationally efficient alternative is to compare query and key by a dot product:
+\begin{equation}
+    a(\mathbf{q},\mathbf{k})=\frac{\mathbf{q}^{\mathsf T}\mathbf{k}}{\sqrt{d_k}}.
+    \label{eq:scaled-dot-score}
+\end{equation}
+Queries and keys must have equal \emph{projected} dimension $d_k$, which is readily ensured by $W_Q$ and $W_K$. The dot product measures alignment in the learned feature space. A large positive score favors a key relative to other keys; negative or smaller scores reduce its relative influence after softmax.
+
+Why divide by $\sqrt{d_k}$? Assume, as a simple statistical model, that the components of $\mathbf{q}$ and $\mathbf{k}$ are independent, have zero mean, and have unit variance. The dot product is a sum of $d_k$ products,
+\begin{equation}
+    \mathbf{q}^{\mathsf T}\mathbf{k}=\sum_{r=1}^{d_k}q_r k_r,
+\end{equation}
+so its variance under these assumptions grows approximately as $d_k$. Dividing by $\sqrt{d_k}$ keeps the score scale roughly constant as dimension increases. Otherwise the logits can become large, driving softmax toward an extremely peaked distribution and making many gradients small. Scaling is a stabilization device, not a guarantee against every possible optimization difficulty.
+
+Dot-product attention is particularly well suited to batch matrix multiplication. If all queries and keys of a sentence are available, their scores can be computed together as $QK^{\mathsf T}$ instead of evaluating a separate neural scoring function for every pair. This becomes critical in the Transformer.
+
+\subsection{Padding Masks and Other Constraints}
+
+In practice, a minibatch may contain sentences of different lengths. To make tensor shapes uniform, shorter sequences are padded. Padding carries no intended semantic content and should therefore receive no attention. For a binary mask $m_{ij}\in\{0,1\}$, masked attention can be written as
+\begin{equation}
+    A_{ij}=\frac{m_{ij}\exp(e_{ij})}{\sum_{k}m_{ik}\exp(e_{ik})},
+    \label{eq:masked-attention}
+\end{equation}
+provided that each query has at least one allowed key. The equivalent implementation inserts $-\infty$ before the softmax at prohibited positions. Later we will reuse exactly this technique for \emph{causal masking} in the Transformer decoder. Padding masks remove artificial input positions; causal masks prohibit looking at future target positions. Both constrain attention, but they solve different problems.
+
+\section{Bahdanau Attention: Extending the Recurrent Encoder--Decoder}
+\label{sec:bahdanau}
+
+We can now assemble a complete attention-augmented Seq2Seq model. The encoder remains a recurrent network, but instead of exposing only $\mathbf{h}_T$, it exposes the entire sequence $H=(\mathbf{h}_1,\ldots,\mathbf{h}_T)$. At each decoder step, the model constructs a new context from the source states using the previous decoder state as the query.
+
+\subsection{A Different Context at Every Decoding Step}
+
+In the textbook form of Bahdanau attention, $\mathbf{k}_i=\mathbf{v}_i=\mathbf{h}_i$. Let $\mathbf{s}_{t-1}$ denote the previous decoder state. The decoder calculates
+\begin{align}
+    e_{t,i}&=\mathbf{w}_a^{\mathsf T}\tanh(W_q\mathbf{s}_{t-1}+W_k\mathbf{h}_i+\mathbf{b}_a),\\
+    \alpha_{t,i}&=\frac{\exp(e_{t,i})}{\sum_{j=1}^T\exp(e_{t,j})},\\
+    \mathbf{c}_t&=\sum_{i=1}^T\alpha_{t,i}\mathbf{h}_i,\\
+    \mathbf{s}_t&=f_{\mathrm{dec}}\bigl([E_{\mathrm{tgt}}(y_{t-1});\mathbf{c}_t],\mathbf{s}_{t-1}\bigr),\\
+    p(y_t\mid y_{<t},X)&=\operatorname{softmax}(W_o\mathbf{s}_t+\mathbf{b}_o).
+    \label{eq:bahdanau-full-model}
+\end{align}
+Compared with Eq.~\eqref{eq:basic-rnn-decoder}, the essential new operation is the calculation of $\mathbf{c}_t$ before the recurrent decoder update. In an implementation with a multilayer GRU, the query often uses the last layer's previous decoder hidden state; the other recurrent layer states remain part of the decoder state as usual.
+
+\subsection{An End-to-End Walkthrough of the Example}
+
+The source ``The mechanic inspected the engine because it was making noise'' is first encoded into eleven hidden states. The decoder is initialized from the final encoder state and receives $\langle\mathrm{bos}\rangle$ to predict the first Italian token, \emph{Il}. It then proceeds autoregressively: it receives the previously generated token embedding, calculates the query from its previous state, retrieves a new weighted source context, updates its recurrent state, and predicts the next token.
+
+At target step $6$, when the next token is expected to be \emph{motore}, the query derived from the prefix ``Il meccanico ha ispezionato il'' should help the model retrieve source information about \emph{engine}. Our four-slot numerical example in Sec.~\ref{subsec:worked-numeric-attention} demonstrated exactly such a retrieval and obtained $\mathbf{c}_6=[2,34,19]/19$. At step $9$, when predicting \emph{rumore}, the different query retrieves information associated with \emph{noise}, resulting in $\mathbf{c}_9=[2,19,34]/19$ in the same toy system.
+
+This mechanism does \emph{not} impose a left-to-right word alignment. An English source word and its Italian counterpart may appear at different positions; several source words may collectively support one Italian word; and grammatical words may require broad rather than localized attention. For instance, translating ``was making noise'' as ``faceva rumore'' may involve relationships across the verb phrase and the referent of \emph{it}. The attention distribution is learned from the translation objective, not from a predeclared position-matching rule.
+
+\subsection{What Bahdanau Attention Solves---and What It Does Not}
+
+Bahdanau attention substantially alleviates the fixed-context bottleneck because the decoder can directly retrieve information from any encoder position. The attention query depends on the decoder state, so retrieval is adapted to what has already been generated. This also often creates interesting source--target alignment patterns, although such patterns should not be treated as definitive explanations of a model's reasoning.
+
+However, the encoder itself is still recurrent: $\mathbf{h}_{i}$ must be computed from $\mathbf{h}_{i-1}$. The decoder is also recurrent: $\mathbf{s}_t$ depends on $\mathbf{s}_{t-1}$. Therefore the architecture retains sequential computation and recurrent gradient paths. Moreover, the source representations are constructed \emph{before} the decoder's attention lookup, and in a standard unidirectional encoder the state at position $i$ has not directly processed later source tokens. Bidirectional RNNs address the latter restriction, but they still build contextual information through recurrent passes. These remaining limitations motivate a stronger idea: use attention \emph{inside the encoder} to create contextual representations, rather than only using attention to connect encoder and decoder.
+
+\section{Self-Attention: Building Representations Through Information Exchange}
+\label{sec:self-attention}
+
+So far, the queries came from the decoder and the keys and values came from the encoder. That operation is \emph{cross-attention}: one sequence queries another sequence. Self-attention uses the same mathematical machinery differently. Queries, keys, and values are all computed from the \emph{same} sequence of representations. Thus every source position can retrieve information from every other accessible source position while the encoder constructs its own representations.
+
+\subsection{From Decoder Retrieval to Encoder Contextualization}
+
+Let $X\in\mathbb{R}^{T\times d_{\mathrm{model}}}$ contain representations of the eleven source tokens. For a single self-attention head, compute
+\begin{equation}
+    Q=XW_Q,\qquad K=XW_K,\qquad V=XW_V,
+\end{equation}
+where $W_Q,W_K\in\mathbb{R}^{d_{\mathrm{model}}\times d_k}$ and $W_V\in\mathbb{R}^{d_{\mathrm{model}}\times d_v}$. The output is
+\begin{equation}
+    Y=\operatorname{softmax}\!\left(\frac{QK^{\mathsf T}}{\sqrt{d_k}}\right)V,
+    \label{eq:self-attention-full}
+\end{equation}
+with one output row for each source token. Specifically, the new representation at position $i$ is
+\begin{equation}
+    \mathbf{y}_i=\sum_{j=1}^{T}\alpha_{ij}\mathbf{v}_j.
+    \label{eq:self-attention-token}
+\end{equation}
+In cross-attention, the decoder produced one query for a particular translation step and received one context vector. In self-attention, \emph{all eleven source positions produce queries}, and the layer simultaneously constructs eleven new contextualized representations.
+
+For the running sentence, consider position $7$, the pronoun \emph{it}. Its query can place weight on position $5$, \emph{engine}, as well as on positions $3$ (\emph{inspected}), $9$ (\emph{making}), and $10$ (\emph{noise}). These are not literal lexical replacements; they are learned contributions to an updated vector for the pronoun. If the model learns to associate \emph{it} with \emph{engine}, the pronoun's representation can incorporate information about that earlier entity without a chain of recurrent transitions across intermediate tokens.
+
+\subsection{A Matrix of Token-to-Token Interactions}
+
+Because there is a query for every token, self-attention produces a $T\times T$ matrix $A$. Row $i$ gives the attention distribution for the output representation at position $i$; column $j$ identifies the source value position $j$. A large entry $A_{7,5}$ would mean that the output representation for \emph{it} incorporates a relatively large contribution from the value at \emph{engine}.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[x=0.65cm,y=0.65cm,font=\scriptsize]
+        % Illustrative five-token restricted subproblem; each row sums to one.
+        \def\fiveweights{{0.15,0.10,0.10,0.05,0.60},{0.10,0.25,0.45,0.10,0.10},{0.08,0.22,0.45,0.15,0.10},{0.04,0.08,0.70,0.10,0.08},{0.05,0.12,0.22,0.05,0.56}}
+        \foreach \name [count=\i from 0] in {mechanic,inspected,engine,it,noise} {
+            \node[anchor=east] at (-.15,4.5-\i) {\name};
+            \node[rotate=35,anchor=west] at (\i+.5,5.12) {\name};
+        }
+        \foreach \i/\row in {0/{60,10,10,5,15},1/{10,25,45,10,10},2/{8,22,45,15,10},3/{4,8,70,10,8},4/{5,12,22,5,56}} {
+            \foreach \v [count=\j from 0] in \row {
+                \pgfmathtruncatemacro{\shade}{15+\v}
+                \fill[teal!\shade] (\j,4-\i) rectangle ++(1,1);
+                \draw[white,line width=.5pt] (\j,4-\i) rectangle ++(1,1);
+                \node at (\j+.5,4.5-\i) {\v\%};
+            }
+        }
+        \draw[very thick,orange!90!black] (2,1) rectangle ++(1,1);
+        \node[anchor=west,font=\scriptsize,text=orange!70!black] at (5.25,1.52) {it $\to$ engine};
+        \node[anchor=north,font=\small] at (2.5,-.25) {Key / value position};
+        \node[rotate=90,anchor=south,font=\small] at (-2.0,2.5) {Query position};
+    \end{tikzpicture}
+    \caption{Illustrative attention matrix for a \emph{five-token pedagogical subset} of the running sentence (not an extracted submatrix of a full trained 11-token distribution). The highlighted entry represents direct attention from \emph{it} to \emph{engine}. Each displayed row sums to $100\%$.}
+    \label{fig:self-attention-heatmap}
+\end{figure}
+
+The table of attention weights is already a useful mathematical object, but it is not the final representation. The layer must multiply that matrix by $V$, producing $Y=AV$. This repeats our earlier numerical example's core operation at once for every source position. In particular, \emph{self-attention does not mean that every token has the same context}: each row has its own query and may produce a very different weighted combination.
+
+\subsection{Why Direct Connections Matter for Long-Range Relationships}
+
+In an RNN, the influence of source position $i$ on a distant position $j$ must typically pass through intermediate recurrent hidden states, giving paths whose lengths grow with $|i-j|$. Full self-attention introduces a direct edge between every allowed query--key pair within a layer. The path from the representation of \emph{engine} to that of \emph{it} can therefore be one attention operation regardless of their separation. This shorter information path can make learning long-range dependencies easier and avoids forcing all source-token relationships through the same recurrent chain.
+
+However, a short path does not guarantee that the correct dependency will be learned. The model must still acquire useful keys, queries, values, and scoring parameters; attention weight distributions can also be diffuse or misleading. The architectural advantage is \emph{accessibility of information}, not perfect retrieval by construction.
+
+\subsection{Comparing Information Paths and Computational Cost}
+
+For a sequence of length $n$ with hidden width $d$, a typical RNN layer requires $O(nd^2)$ arithmetic operations but $O(n)$ sequential recurrent updates. A dense single-head self-attention mixing operation requires $O(n^2d)$ arithmetic operations and can compute interactions across all positions in parallel. Including the linear $Q$, $K$, and $V$ projections yields approximately $O(nd^2+n^2d)$ operations for a standard full attention block (up to constant factors and heads). These distinctions are summarized in Table~\ref{tab:architecture-comparison}; the complexity formulas describe idealized layers rather than hardware-specific wall-clock time.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Idealized comparison of sequence processing within a layer. ``Path'' denotes the longest token-to-token information path in the associated architecture; global self-attention permits a direct edge between every two allowed positions.}
+    \label{tab:architecture-comparison}
+    \begin{tabularx}{\textwidth}{@{}lXXX@{}}
+        \toprule
+        Property & RNN layer & Local CNN layer & Dense self-attention \\
+        \midrule
+        Typical arithmetic & $O(nd^2)$ & $O(knd^2)$ & $O(n^2d)$ for mixing \\
+        Sequential dependence within layer & $O(n)$ & $O(1)$ & $O(1)$ \\
+        Long-range path & $O(n)$ worst case & Grows with distance and receptive-field depth & $O(1)$ \\
+        Principal limitation & Serial recurrence & Limited local receptive field & Quadratic pair interactions \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+This is one reason the Transformer is efficient on GPUs: its core operations are large matrix multiplications, rather than a chain of recurrent steps. Yet it is incorrect to conclude that attention is always computationally cheaper. For long sequences, the $n^2$ interaction term can dominate computation and memory. We will also distinguish parallel \emph{training} from autoregressive \emph{generation} later.
+
+\section{Positional Encoding: Restoring the Order That Recurrence Provided}
+\label{sec:positional-encoding}
+
+The replacement of recurrence by self-attention introduces a new difficulty. An RNN receives its input in an ordered sequence because each new state depends on the preceding state. Unmasked self-attention, by contrast, is a function of a \emph{set of representations and their pairwise compatibilities}. Without an additional positional signal, it does not know whether \emph{engine} appeared before or after \emph{inspected}, or whether the word \emph{it} came before or after its potential referent. This matters because natural language meaning often changes with word order.
+
+\subsection{Permutation Equivariance of Position-Free Self-Attention}
+
+The precise mathematical property is \emph{permutation equivariance}, not permutation invariance. Let $P$ be an $n\times n$ permutation matrix that rearranges the token rows of $X$. If there is no positional information and no order-dependent mask, the permuted input is $X'=PX$, which produces
+\begin{equation}
+    Q'=PQ,\qquad K'=PK,\qquad V'=PV.
+\end{equation}
+Its score matrix is $Q'K'^{\mathsf T}=P(QK^{\mathsf T})P^{\mathsf T}$. Because a row-wise softmax is compatible with such a simultaneous row and column permutation,
+\begin{align}
+    \operatorname{Attention}(PQ,PK,PV)
+    &=P\operatorname{softmax}\!\left(\frac{QK^{\mathsf T}}{\sqrt{d_k}}\right)P^{\mathsf T}PV\\
+    &=P\operatorname{Attention}(Q,K,V).
+    \label{eq:permutation-equivariance}
+\end{align}
+Thus rearranging the tokens simply rearranges the corresponding output representations. The self-attention operation itself cannot identify which absolute ordering should be considered the original one. In an encoder--decoder architecture, cross-attention to a uniformly permuted key--value memory is also unchanged if the queries are held fixed; this makes loss of source order especially problematic for translation.
+
+\subsection{Adding Position to Token Content}
+
+The original Transformer solves this by adding a position-dependent vector $\mathbf{p}_i$ to each token embedding $\mathbf{x}_i$ before the first encoder attention layer:
+\begin{equation}
+    \boxed{\mathbf{z}_i=\mathbf{x}_i+\mathbf{p}_i},\qquad
+    Z=X+P_{\mathrm{pos}}.
+    \label{eq:position-plus-embedding}
+\end{equation}
+Here $P_{\mathrm{pos}}\in\mathbb{R}^{T\times d_{\mathrm{model}}}$ is the matrix of positional vectors. Consequently the first layer constructs
+\begin{equation}
+    Q=(X+P_{\mathrm{pos}})W_Q,\qquad
+    K=(X+P_{\mathrm{pos}})W_K,\qquad
+    V=(X+P_{\mathrm{pos}})W_V.
+    \label{eq:qkv-with-positions}
+\end{equation}
+The positional signal influences the attention weights because it changes the queries and keys used for scoring. It also influences the retrieved contents because it changes the values. It is \emph{not} an extra scalar that multiplies the attention output after softmax.
+
+Return to our running sentence. At position $5$, the token \emph{engine} has a representation $\mathbf{x}_5+\mathbf{p}_5$. At position $7$, \emph{it} has a representation $\mathbf{x}_7+\mathbf{p}_7$. A learned query--key comparison can therefore combine content information (for example, entity identity) with order information (for example, a preceding noun that may be a pronoun's referent). If two tokens happened to have identical lexical embeddings, their position-aware inputs could still differ because their $\mathbf{p}_i$ vectors differ.
+
+\subsection{Sinusoidal Positional Encoding}
+
+The original Transformer used fixed sine and cosine functions at geometrically varying frequencies. With embedding dimension $d_{\mathrm{model}}$ and position index $i$, the components are
+\begin{align}
+    PE(i,2r)&=\sin\!\left(\frac{i}{10000^{2r/d_{\mathrm{model}}}}\right),\\
+    PE(i,2r+1)&=\cos\!\left(\frac{i}{10000^{2r/d_{\mathrm{model}}}}\right).
+    \label{eq:sinusoidal-pe}
+\end{align}
+Each position receives a distinctive pattern across frequency pairs. Low-index dimensions vary relatively rapidly with position, while higher-index dimensions vary more slowly. Unlike a simple integer position appended to the input, this provides a vector representation with multiple scales that linear layers can use when learning positional relationships.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}
+        \begin{axis}[
+            width=.91\textwidth,height=5.4cm,
+            xlabel={Source position $i$},ylabel={Positional value},
+            xmin=0,xmax=12,ymin=-1.15,ymax=1.15,
+            xtick={0,2,4,6,8,10,12},grid=major,
+            legend style={font=\scriptsize,at={(0.5,-.25)},anchor=north,legend columns=3},
+            tick label style={font=\scriptsize},label style={font=\small}
+        ]
+            \addplot[teal!80!black,thick,samples=150,domain=0:12]{sin(deg(x))};
+            \addlegendentry{$\sin(i)$}
+            \addplot[orange!85!black,thick,samples=150,domain=0:12]{cos(deg(x))};
+            \addlegendentry{$\cos(i)$}
+            \addplot[blue!65!black,thick,dashed,samples=150,domain=0:12]{sin(deg(x/10))};
+            \addlegendentry{$\sin(i/10)$}
+        \end{axis}
+    \end{tikzpicture}
+    \caption{Three example components of an eight-dimensional sinusoidal positional encoding, plotted over positions that include the complete running source sentence. The distinct frequencies let the model use both fast- and slow-varying positional signals.}
+    \label{fig:positional-sines}
+\end{figure}
+
+A useful property of sine--cosine pairs is that a fixed relative shift can be represented by a fixed linear transformation. Set $\omega_r=10000^{-2r/d_{\mathrm{model}}}$ and define $\mathbf{p}^{(r)}_i=[\sin(i\omega_r),\cos(i\omega_r)]^{\mathsf T}$. Trigonometric addition formulas give
+\begin{equation}
+    \mathbf{p}^{(r)}_{i+\delta}=
+    \underbrace{\begin{bmatrix}
+      \cos(\delta\omega_r)&\sin(\delta\omega_r)\\
+      -\sin(\delta\omega_r)&\cos(\delta\omega_r)
+    \end{bmatrix}}_{R_r(\delta)}\mathbf{p}^{(r)}_i.
+    \label{eq:relative-shift-rotation}
+\end{equation}
+The matrix $R_r(\delta)$ depends on the relative offset $\delta$, not on the absolute position $i$. This makes relative position relationships readily expressible through linear operations on sinusoidal features. It does not, by itself, guarantee that the network will learn or use the most relevant relative offset.
+
+\subsection{Learned and Relative Position Methods}
+
+Not all Transformers use fixed additive sine--cosine vectors. Learned positional embeddings attach a trainable vector to each position. Relative positional bias methods directly modify query--key scores based on offsets. Rotary positional embeddings (RoPE) apply position-dependent rotations to queries and keys, creating attention scores sensitive to relative rotation between positions. These variants differ in implementation and extrapolation properties, but they share the same objective: giving a nonrecurrent attention architecture access to sequence order.
+
+\section{Multi-Head Attention: Several Retrieval Patterns in Parallel}
+\label{sec:multihead}
+
+A single attention head constructs one distribution over keys for each query. This permits flexible information retrieval, but all information retrieved by that head shares the same set of coefficients. For language, a token may need several relationships at once: which noun a pronoun refers to, which action is associated with that noun, and which condition or property applies to it. Multi-head attention allows different learned projections to form different queries, keys, and values and to compute multiple attention outputs in parallel.
+
+\subsection{The Mathematical Construction}
+
+Given $Q$, $K$, and $V$, head $r$ has its own trainable projections:
+\begin{equation}
+    \operatorname{head}_r=
+    \operatorname{Attention}(QW_Q^{(r)},KW_K^{(r)},VW_V^{(r)}).
+    \label{eq:attention-head}
+\end{equation}
+The head outputs are concatenated along the feature dimension and projected once more:
+\begin{equation}
+    \boxed{\operatorname{MHA}(Q,K,V)=
+    \operatorname{Concat}(\operatorname{head}_1,\ldots,\operatorname{head}_H)W_O}.
+    \label{eq:multihead}
+\end{equation}
+Here $H$ denotes the number of heads, not the encoder-state matrix used earlier. For clarity, in subsequent dimension examples we write the number of heads as $n_h$. A common design uses $d_k=d_v=d_{\mathrm{model}}/n_h$ within each head, so concatenating the $n_h$ outputs restores the model width before the output projection.
+
+\subsection{Reusing Our Four Memory Slots to Understand Two Heads}
+
+We can illustrate the role of independent attention distributions using the same four source memory slots from Eq.~\eqref{eq:toy-keys-values}. Suppose a query is associated with the input pronoun \emph{it}. One illustrative head puts most weight on \emph{engine}, while another puts most weight on \emph{noise}. In our deliberately simple arithmetic demonstration, use the same pedagogical value matrix $V$ as before and choose
+\begin{equation}
+    \bm\alpha^{(1)}=[0.05,0.75,0.15,0.05],\qquad
+    \bm\alpha^{(2)}=[0.05,0.20,0.10,0.65].
+\end{equation}
+The two weighted outputs are then
+\begin{align}
+    \mathbf{o}^{(1)}&=\bm\alpha^{(1)}V=[0.20,1.70,0.90],\\
+    \mathbf{o}^{(2)}&=\bm\alpha^{(2)}V=[0.15,1.15,1.55].
+    \label{eq:illustrative-head-outputs}
+\end{align}
+These vectors differ because the two heads emphasize different positions. In this reduced demonstration the value matrix is shared only to keep the numerical operations directly comparable with our earlier single-head example. A real multi-head layer uses distinct $W_V^{(r)}$ projections as well as distinct query and key projections; head outputs are concatenated and mixed by $W_O$.
+
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Two hypothetical attention heads querying the same four-slot memory for the source token \emph{it}. Their specialization is illustrative, not an architectural guarantee.}
+    \label{tab:two-heads}
+    \begin{tabular}{@{}lrrrrl@{}}
+        \toprule
+        Query head & mechanic & engine & it & noise & Possible retrieved relationship\\
+        \midrule
+        Head 1 & $0.05$ & $0.75$ & $0.15$ & $0.05$ & Pronoun--referent\\
+        Head 2 & $0.05$ & $0.20$ & $0.10$ & $0.65$ & Referent--condition\\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The key mathematical gain is not merely that the network can ``look at two words''. It is that each head may use a different learned comparison space and value transformation. As a result, two heads can form different representations from the same input, and the final projection can combine them. This can be more expressive than a single weighted average constrained to use one attention distribution for every feature dimension. At the same time, more heads do not automatically imply more useful relationships: head redundancy is common and a model's head behavior need not correspond to clean linguistic categories.
+
+\subsection{Multi-Head Attention and Parallel Implementation}
+
+If the model width is $d_{\mathrm{model}}=8$ and there are $n_h=2$ heads, a typical choice is $d_k=d_v=4$. With our source length $T=11$, each head's source matrices have shapes $Q_r,K_r,V_r\in\mathbb{R}^{11\times4}$. Its score matrix has shape $11\times11$, and its output has shape $11\times4$. Concatenating the two head outputs yields $11\times8$, after which $W_O\in\mathbb{R}^{8\times8}$ restores the desired model feature basis. Both heads can be evaluated in parallel using batched matrix multiplications. We will keep these dimensions for the complete Transformer walkthrough.
+
+\section{The Transformer: Making Attention the Main Communication Mechanism}
+\label{sec:transformer}
+
+The 2017 Transformer replaced the recurrent encoder and decoder with stacks of attention-based blocks. Attention is no longer a special-purpose bridge added to a sequence model. It is the mechanism used to exchange information both \emph{within} the source sequence and \emph{within} the generated sequence, as well as \emph{between} the two. This design combines global information exchange with parallel matrix computation, learned feature transformations, and deep residual processing.
+
+\begin{figure}[htbp]
+    \centering
+    \IfFileExists{Images/attention/transformer.svg}{%
+        \includesvg[width=.58\textwidth]{Images/attention/transformer}%
+    }{%
+        \begin{tikzpicture}[>=Latex,font=\small,blk/.style={draw=black!45,rounded corners=2pt,align=center,minimum height=.69cm,minimum width=3.0cm},arr/.style={->,thick}]
+            \node[blk,fill=gray!10] (ein) at (0,0) {Source embeddings + positions};
+            \node[blk,fill=teal!9] (eself) at (0,1.45) {Multi-head self-attention};
+            \node[blk,fill=teal!9] (effn) at (0,2.90) {FFN + residual / norm};
+            \node[blk,fill=gray!10] (din) at (6,0) {Shifted target + positions};
+            \node[blk,fill=orange!9] (dself) at (6,1.45) {Causal self-attention};
+            \node[blk,fill=orange!9] (dcross) at (6,2.90) {Cross-attention};
+            \node[blk,fill=orange!9] (dffn) at (6,4.35) {FFN + residual / norm};
+            \node[blk,fill=gray!10] (out) at (6,5.8) {Vocabulary projection};
+            \draw[arr] (ein)--(eself);
+            \draw[arr] (eself)--(effn);
+            \draw[arr] (din)--(dself);
+            \draw[arr] (dself)--(dcross);
+            \draw[arr] (dcross)--(dffn);
+            \draw[arr] (dffn)--(out);
+            \draw[arr] (effn.east) -- node[above,font=\scriptsize]{keys + values} (dcross.west);
+            \node[font=\scriptsize] at (0,4.25) {Encoder block repeated $L_e$ times};
+            \node[font=\scriptsize] at (6,6.30) {Decoder block repeated $L_d$ times};
+        \end{tikzpicture}%
+    }
+    \caption{Encoder--decoder Transformer. Within every encoder block, attention contextualizes the source; within every decoder block, causal attention contextualizes the target prefix and cross-attention retrieves the encoded source. Each attention or FFN sublayer also has residual connections and normalization (compressed in this schematic).}
+    \label{fig:transformer-architecture}
+\end{figure}
+
+\subsection{Encoder Blocks: Self-Attention Followed by Feature Transformation}
+
+In the original post-normalization Transformer, each encoder block applies multi-head self-attention, a residual connection and layer normalization, followed by a position-wise feed-forward network and another residual/normalization pair:
+\begin{align}
+    U^{(\ell)}&=\operatorname{LN}\!\left(H^{(\ell)}+\operatorname{MHA}(H^{(\ell)},H^{(\ell)},H^{(\ell)})\right),\\
+    H^{(\ell+1)}&=\operatorname{LN}\!\left(U^{(\ell)}+\operatorname{FFN}(U^{(\ell)})\right).
+    \label{eq:transformer-encoder-block}
+\end{align}
+These equations suppress dropout and masks for readability. Modern implementations often use pre-normalization instead, placing layer normalization before the attention and FFN sublayers. The architectural roles remain similar, but the exact gradient behavior and training stability differ.
+
+The position-wise FFN applies the same learnable nonlinear map independently to every token's feature vector:
+\begin{equation}
+    \operatorname{FFN}(\mathbf{u})=W_2\,\sigma(W_1\mathbf{u}+\mathbf{b}_1)+\mathbf{b}_2.
+    \label{eq:transformer-ffn}
+\end{equation}
+Attention mixes information \emph{across positions}; the FFN transforms information \emph{within each position's feature channels}. For our sentence, the self-attention sublayer can gather information from \emph{engine} and \emph{noise} into the representation for \emph{it}. The FFN can then transform the resulting composite representation, potentially making it more useful for downstream translation.
+
+\subsection{Why Stacked Blocks Are More Than Repeated Averaging}
+
+The output of an attention layer is a weighted sum, which might seem too simple to construct rich linguistic abstractions. The crucial observation is that the values being combined in layer $\ell+1$ are \emph{not} the original word embeddings. They are contextualized and nonlinearly transformed outputs of the previous layers. Let $H^{(0)}=E(X)+P_{\mathrm{pos}}$ and $H^{(\ell+1)}=F_\ell(H^{(\ell)})$. Then
+\begin{equation}
+    \mathbf{h}^{(\ell+1)}_i
+    =F_{\ell,i}(\mathbf{h}^{(\ell)}_1,\ldots,\mathbf{h}^{(\ell)}_T).
+\end{equation}
+Every $\mathbf{h}_j^{(\ell)}$ may itself already encode relationships across the sequence. In the first layer, \emph{engine} may attend to \emph{inspected}; in a subsequent layer, \emph{it} may attend to the now-contextualized \emph{engine} representation, acquiring information about the entity and its associated action. Further layers can compose increasingly complex relationships. This is an intuitive account of possible representation learning, not a claim that every model has a predetermined grammatical specialization per layer.
+
+Residual connections help deep models maintain and refine existing information instead of replacing it entirely at every sublayer. In the simplified residual mapping $F_{\mathrm{res}}(X)=X+F(X)$, the Jacobian is
+\begin{equation}
+    \frac{\partial F_{\mathrm{res}}}{\partial X}=I+\frac{\partial F}{\partial X}.
+    \label{eq:residual-jacobian}
+\end{equation}
+The identity term offers a direct gradient path in this simplified expression. Layer normalization and other operations change the exact derivative of the complete block, so the equation should be understood as motivation for residual design rather than a full proof of stable optimization.
+
+\subsection{Decoder Blocks: Causal Self-Attention and Cross-Attention}
+
+The Transformer decoder is also a stack, but each block contains \emph{three} substantive sublayers: masked self-attention over the target prefix, cross-attention to the encoder outputs, and a position-wise FFN. The causal self-attention prevents target position $t$ from attending to positions greater than $t$. If a model could inspect the correct future target tokens during training, it could leak information about the word it was supposed to predict.
+
+For a target sequence of length $U$, the causal mask is a lower-triangular validity pattern. In the first five positions, the allowed ($\checkmark$) and blocked ($\times$) pairs are
+\begin{equation}
+    \begin{array}{c|ccccc}
+        &1&2&3&4&5\\\hline
+        1&\checkmark&\times&\times&\times&\times\\
+        2&\checkmark&\checkmark&\times&\times&\times\\
+        3&\checkmark&\checkmark&\checkmark&\times&\times\\
+        4&\checkmark&\checkmark&\checkmark&\checkmark&\times\\
+        5&\checkmark&\checkmark&\checkmark&\checkmark&\checkmark
+    \end{array}
+    \label{eq:causal-mask-pattern}
+\end{equation}
+This causal mask is different from positional encoding. Positional encoding provides information about relative or absolute order; causal masking enforces which target positions may access which other positions.
+
+The cross-attention sublayer uses decoder representations as queries and the \emph{completed encoder output} as keys and values. If $D$ is the decoder representation matrix after causal self-attention and $H_{\mathrm{enc}}$ is the final encoder output, cross-attention is conceptually
+\begin{equation}
+    \operatorname{CrossAttention}(D,H_{\mathrm{enc}})
+    =\operatorname{Attention}(DW_Q,H_{\mathrm{enc}}W_K,H_{\mathrm{enc}}W_V).
+    \label{eq:transformer-cross-attention}
+\end{equation}
+This is the Transformer counterpart of Bahdanau's decoder-to-encoder retrieval: when preparing to generate \emph{motore}, the target representation can attend strongly to source information associated with \emph{engine}. But unlike the earlier RNN model, those source vectors have already been contextualized by multiple layers of encoder self-attention.
+
+\section{A Complete, Dimensionally Consistent Transformer Walkthrough}
+\label{sec:complete-transformer-example}
+
+We now assemble all of the components into one complete translation example. The earlier four-slot calculation was intentionally small enough to compute by hand; here we return to the \emph{full eleven-token English input}. We will track the shapes of every major tensor in a hypothetical two-head encoder--decoder Transformer. All dimensions and transformations are concrete, but the attention values and predicted words shown are illustrative rather than obtained by training a model.
+
+\subsection{Step 1: Tokenize and Embed the English Sentence}
+
+The source tokens and indices are exactly those in Table~\ref{tab:source-tokens}. Assume model width $d_{\mathrm{model}}=8$, two attention heads $n_h=2$, and per-head dimensions $d_k=d_v=4$. The embedding lookup maps the eleven source token IDs to an $11\times8$ matrix,
+\begin{equation}
+    X_{\mathrm{emb}}=E_{\mathrm{src}}(x_1,\ldots,x_{11})\in\mathbb{R}^{11\times8}.
+\end{equation}
+Positional encoding adds eleven $8$-dimensional position vectors:
+\begin{equation}
+    H^{(0)}=X_{\mathrm{emb}}+P_{\mathrm{src}}\in\mathbb{R}^{11\times8}.
+\end{equation}
+Token \emph{engine} is row $5$ of this matrix; token \emph{it} is row $7$. Because the positional vectors are different, the model can combine information about content and token ordering in subsequent attention scores.
+
+\subsection{Step 2: Construct Two Sets of Encoder Queries, Keys, and Values}
+
+For encoder head $r\in\{1,2\}$, apply independently learned projections:
+\begin{equation}
+    Q_r=H^{(0)}W_Q^{(r)},\qquad K_r=H^{(0)}W_K^{(r)},\qquad V_r=H^{(0)}W_V^{(r)}.
+\end{equation}
+Each of $Q_r,K_r,V_r$ has shape $11\times4$. The score matrix and attention matrix for each head have shape $11\times11$:
+\begin{equation}
+    S_r=\frac{Q_rK_r^{\mathsf T}}{2},\qquad
+    A_r=\operatorname{softmax}(S_r).
+\end{equation}
+The divisor is $\sqrt{d_k}=\sqrt4=2$. Each output is
+\begin{equation}
+    O_r=A_rV_r\in\mathbb{R}^{11\times4}.
+\end{equation}
+For the pronoun at row $7$, attention has eleven possible source positions to consider. The contribution from the source word \emph{engine} in head $r$ is $A_{r,7,5}(V_r)_{5,:}$. One head might emphasize that antecedent, while another might emphasize the phrase \emph{making noise}. All of the coefficients come from learned query--key compatibility; we did not specify them as part of the Transformer architecture.
+
+\subsection{Step 3: Combine Heads and Apply the Encoder FFN}
+
+Concatenating the two head outputs produces an $11\times8$ matrix, and a shared output projection maps it to the encoder model space:
+\begin{equation}
+    O=\operatorname{Concat}(O_1,O_2)W_O\in\mathbb{R}^{11\times8}.
+\end{equation}
+After a residual connection and layer normalization, a position-wise FFN maps $8$ features to a hidden width of, say, $16$, applies a nonlinearity, and maps the result back to $8$. The final output of one encoder block therefore remains $11\times8$. The same kind of block can be repeated $L_e$ times. We denote the final encoder memory by
+\begin{equation}
+    H_{\mathrm{enc}}\in\mathbb{R}^{11\times8}.
+    \label{eq:final-encoder-memory}
+\end{equation}
+Unlike the single fixed vector of the original Seq2Seq model, this memory has \emph{eleven contextualized representations}. Unlike Bahdanau's recurrent encoder states, they were constructed through global self-attention and nonlinear transformations instead of a serial recurrent chain.
+
+\subsection{Step 4: Prepare the Shifted Italian Target}
+
+During teacher-forced training, the decoder input is the target shifted right by one token, while the prediction target is the original target sequence including the end-of-sequence token:
+\begin{table}[htbp]
+    \centering
+    \scriptsize
+    \caption{Teacher-forced target shifting for the running translation. At every column the decoder predicts the token below the input using only that input position and earlier ones.}
+    \label{tab:teacher-forcing}
+    \begin{tabular}{@{}l*{6}{c}@{}}
+        \toprule
+        Target step $t$ & 1 & 2 & 3 & 4 & 5 & 6 \\
+        \midrule
+        Decoder input & $\langle\mathrm{bos}\rangle$ & Il & meccanico & ha & ispezionato & il \\
+        Predicted target & Il & meccanico & ha & ispezionato & il & motore \\
+        \bottomrule
+    \end{tabular}
+    \par\smallskip
+    \begin{tabular}{@{}l*{5}{c}@{}}
+        \toprule
+        Target step $t$ & 7 & 8 & 9 & 10 & 11 \\
+        \midrule
+        Decoder input & motore & perch\'e & faceva & rumore & . \\
+        Predicted target & perch\'e & faceva & rumore & . & $\langle\mathrm{eos}\rangle$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+There are eleven decoder input positions and eleven prediction targets. After target embeddings and positional encoding, the decoder starts with a matrix $D^{(0)}\in\mathbb{R}^{11\times8}$. During training, all eleven positions can be evaluated in parallel inside a masked self-attention layer because the causal mask prevents each position from inspecting target tokens that occur later in the shifted input.
+
+\subsection{Step 5: Decoder Causal Self-Attention}
+
+At step $6$, the decoder is trying to predict \emph{motore}. Its allowed target inputs are $\langle\mathrm{bos}\rangle$, Il, meccanico, ha, ispezionato, and il. The corresponding query may attend to any of these six positions, but \emph{not} to the future input positions containing motore, perch\'e, faceva, and subsequent tokens. The causal attention matrix $A_{\mathrm{dec}}$ has shape $11\times11$, with exactly the upper-triangular forbidden entries suppressed.
+
+This operation constructs a contextual target-prefix representation at each position. It takes over a role formerly performed by a decoder RNN: representing the information available from previous generated words. The essential distinction is that, during teacher-forced training, all permitted target-prefix interactions can be computed by parallel matrix operations.
+
+\subsection{Step 6: Decoder-to-Encoder Cross-Attention}
+
+The decoder's contextualized target representations supply queries, while $H_{\mathrm{enc}}$ supplies keys and values. For each head, the cross-attention query matrix has shape $11\times4$ and the encoder key and value matrices have shape $11\times4$. Their score matrix therefore has shape
+\begin{equation}
+    Q_{\mathrm{cross},r}K_{\mathrm{cross},r}^{\mathsf T}\in\mathbb{R}^{11\times11},
+\end{equation}
+with one row for each target prediction position and one column for each English source position. This is the full matrix form of the word-to-source attention distributions introduced in Table~\ref{tab:qualitative-alignments}.
+
+For target step $6$, the cross-attention query generated from the target prefix can give substantial weight to encoder position $5$ (\emph{engine}), helping generate \emph{motore}. For target step $9$, a different query can give more weight to position $10$ (\emph{noise}), helping generate \emph{rumore}. These are the same two retrieval patterns that we calculated explicitly in Eqs.~\eqref{eq:toy-context-engine} and \eqref{eq:toy-context-noise}; the complete Transformer simply computes them with different, learned projected vectors and with the full eleven-token source memory.
+
+\subsection{Step 7: Decoder FFN, Output Projection, and Word Selection}
+
+The cross-attention result is integrated through residual/normalization operations and the decoder FFN. After $L_d$ decoder blocks, the decoder produces a feature vector $\mathbf{d}_t\in\mathbb{R}^{8}$ for every output position. A vocabulary projection generates the logits and next-token distribution:
+\begin{equation}
+    \mathbf{z}_t=W_{\mathrm{vocab}}\mathbf{d}_t+\mathbf{b}_{\mathrm{vocab}},\qquad
+    p(y_t\mid y_{<t},X)=\operatorname{softmax}(\mathbf{z}_t).
+    \label{eq:transformer-vocab-output}
+\end{equation}
+The source attention matrix is normalized across \emph{eleven source positions}, whereas the final softmax is normalized across all tokens in the \emph{Italian vocabulary}. The source-token weight $A_{6,5}$ and the output-token probability $p(y_6=\text{motore})$ are mathematically different quantities and should never be confused.
+
+\subsection{Step 8: Training Versus Autoregressive Inference}
+
+During teacher-forced training, the true preceding Italian tokens are provided as input, the causal mask prevents future leakage, and the prediction loss can be evaluated for all target positions in parallel. At inference time, the model does not know the future target. It begins with $\langle\mathrm{bos}\rangle$, predicts \emph{Il}, appends this token, predicts \emph{meccanico}, and so on until it emits $\langle\mathrm{eos}\rangle$. Greedy decoding, beam search, or sampling can determine how each next token is chosen.
+
+Autoregressive generation therefore remains sequential at the \emph{output-token level}, even though the computation within a Transformer attention layer is highly parallelizable. Decoder key--value caching can avoid recomputing attention projections for previous target tokens at every new step, but it does not make future output tokens available before they have been generated.
+
+\subsection{Complete Tensor Shape Summary}
+
+The same model configuration is used throughout this end-to-end walkthrough: $T=11$ English source tokens, $U=11$ decoder prediction positions including $\langle\mathrm{eos}\rangle$, $d_{\mathrm{model}}=8$, $n_h=2$, and $d_k=d_v=4$ per head. Batch dimension is omitted for clarity.
+\begin{table}[htbp]
+    \centering
+    \small
+    \caption{Tensor dimensions of the complete, illustrative two-head encoder--decoder Transformer.}
+    \label{tab:transformer-shapes}
+    \begin{tabularx}{\textwidth}{@{}lXl@{}}
+        \toprule
+        Stage & Interpretation & Shape \\
+        \midrule
+        Source embedding and position & Eleven source vectors & $11\times 8$ \\
+        Encoder $Q_r,K_r,V_r$ & One projected set per head & $11\times4$ \\
+        Encoder score / weight matrix $A_r$ & Every source query against all source keys & $11\times11$ \\
+        One encoder head output & Weighted source values & $11\times4$ \\
+        Concatenated head outputs & Two heads combined & $11\times8$ \\
+        Final encoder memory & Contextual source vectors & $11\times8$ \\
+        Shifted target embedding and position & Eleven decoder input vectors & $11\times8$ \\
+        Decoder causal scores & Target against permitted target positions & $11\times11$ \\
+        Cross-attention scores & Eleven target positions against eleven source positions & $11\times11$ \\
+        Final decoder states & One output representation per target step & $11\times8$ \\
+        Vocabulary logits & Distribution over $|\mathcal{V}_{\mathrm{tgt}}|$ tokens & $11\times|\mathcal{V}_{\mathrm{tgt}}|$ \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Why the Transformer Makes Especially Effective Use of Attention}
+\label{sec:transformer-advantages}
+
+The Transformer does not ``maximize'' attention in a formal optimality sense; there is no general theorem that it is the best possible attention architecture for every task. Its key achievement is an architectural combination that gives attention a more central and expressive role while using highly parallel computation. We can now explain each part precisely using the building blocks developed above.
+
+\subsection{First Advantage: Direct Information Paths Within the Encoder}
+
+Bahdanau attention already gives the decoder a direct route to a selected encoder state, but the source states themselves are still constructed by recurrence. In a Transformer encoder, source word \emph{it} can attend directly to the source word \emph{engine} in one layer. A direct path may help learn distant relationships without relying on a long chain of recurrent state transitions and their product of Jacobians. Position encodings ensure this global retrieval can also use information about token order.
+
+\subsection{Second Advantage: All Source Positions Are Updated in Parallel}
+
+An RNN's recurrence imposes $\mathbf{h}_{i}=f(\mathbf{x}_i,\mathbf{h}_{i-1})$, so updates at different time steps cannot all be performed independently inside a layer. A Transformer encoder calculates $QK^{\mathsf T}$ and $AV$ as matrix operations, forming all source-token interactions together. This maps well to GPU accelerators, particularly during training and prompt processing. Parallel computation does not imply lower operation count: dense attention has quadratic dependence on sequence length, and its advantages depend on model dimensions, hardware, sequence length, and kernel implementations.
+
+\subsection{Third Advantage: Diverse Attention Patterns and Feature Subspaces}
+
+Multi-head attention allows independent projections of queries, keys, and values. In the running sentence, different heads might emphasize the relationship between \emph{it} and \emph{engine}, between \emph{engine} and \emph{inspected}, or between \emph{engine} and \emph{noise}. Independent value projections allow each head to retrieve different feature transformations, and the output projection learns how to recombine those outputs. These examples illustrate possible behavior, not a guarantee that attention heads correspond cleanly to human grammatical concepts.
+
+\subsection{Fourth Advantage: Repeated Mixing and Nonlinear Refinement}
+
+A single attention layer performs a weighted aggregation, but the Transformer alternates that aggregation with nonlinear FFNs and repeats the combination through multiple blocks. Values in higher layers are already contextualized by lower layers. Therefore, successive layers can build upon earlier interactions rather than repeatedly reading only the initial embeddings. Residual pathways and normalization improve the practicality of training deep stacks. The expressive power comes from the \emph{composition} of learned interactions and nonlinear transformations, not from one softmax-weighted average by itself.
+
+\subsection{A Final Comparison with the Recurrent Architectures}
+
+\begin{table}[htbp]
+    \centering
+    \footnotesize
+    \caption{How the three encoder--decoder designs handle our running translation example.}
+    \label{tab:final-architecture-comparison}
+    \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.29\textwidth}*{3}{>{\raggedright\arraybackslash}X}@{}}
+        \toprule
+        Design question & Fixed-context RNN Seq2Seq & Bahdanau RNN Seq2Seq & Encoder--decoder Transformer \\
+        \midrule
+        How is the source encoded? & Serial RNN; final state summarizes source & Serial RNN; all states retained for attention & Stacked self-attention and FFNs\\
+        Where does \emph{it} obtain information about \emph{engine}? & Indirectly through recurrent updates & Through source recurrent updates & Direct self-attention, refined across layers \\
+        What informs the target \emph{motore}? & Fixed context & Query-dependent context from encoder states & Cross-attention to contextualized encoder outputs\\
+        How are previous Italian words represented? & Decoder RNN state & Decoder RNN state & Masked self-attention \\
+        Is source processing sequential within a layer? & Yes & Yes & No \\
+        Does the model use explicit positional signals? & Usually implicit in recurrence & Usually implicit in recurrence & Explicit positional mechanism \\
+        Main practical trade-off & Fixed-size bottleneck & Serial recurrence & Quadratic dense-attention interactions \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\section{Common Misconceptions and Practical Limitations}
+\label{sec:attention-pitfalls}
+
+\paragraph{Attention weights are not ordinary neural-network parameters.}
+The trainable parameters are the matrices and vectors used by the encoder, attention scoring mechanisms, value projections, decoder, and output layer. The coefficients $\alpha_{t,i}$ are input-dependent results of a forward pass. They will normally differ between sentences and between successive target positions of the same sentence.
+
+\paragraph{Attention weights are not probabilities of output words.}
+Attention softmax normalizes across source positions or other accessible key positions. The final vocabulary softmax normalizes across candidate target tokens. Their roles, tensor dimensions, and meanings are different, even though both use softmax.
+
+\paragraph{Attention does not merely select a token.}
+The usual operation is a differentiable weighted sum of \emph{value vectors}. Even a large weight on \emph{engine} does not copy the word ``engine'' into the output. The weighted feature vector is combined with other network components before the probability of \emph{motore} is calculated.
+
+\paragraph{Self-attention is not automatically aware of position.}
+Without positional signals or other order-dependent structure, ordinary unmasked self-attention is permutation equivariant. The original Transformer adds positional vectors before the first attention layer. Causal masking is a distinct operation that restricts future-token visibility in the decoder.
+
+\paragraph{Short information paths are not a proof of perfect long-range reasoning.}
+Attention makes distant tokens directly accessible, but the model may still learn weak, diffuse, or incorrect interactions. Similarly, multi-head attention enables different learned patterns but does not ensure each head has an interpretable grammatical role. Attention visualizations can be diagnostically useful but do not automatically reveal causal explanations of predictions.
+
+\paragraph{Parallel layers do not imply parallel next-token generation.}
+During teacher-forced training, masked decoder self-attention can process many target positions simultaneously. At autoregressive inference, the target token at time $t+1$ generally cannot be determined until the preceding generated tokens are known. Efficient caching reduces redundant work but does not remove that outer sequential dependency.
+
+\paragraph{The Transformer's computational scaling is not universally superior.}
+Full global self-attention permits direct interaction between all positions, but scoring and combining all pairs creates $O(n^2)$ dependence on sequence length, alongside $O(nd^2)$ projection costs. On sufficiently long sequences, memory and computation can become limiting. RNNs, local-attention architectures, sparse attention, and hybrid state-space models may be preferable under certain latency, context-length, or memory constraints.
+
+\section{Summary: One Retrieval Operation, Three Architectural Uses}
+\label{sec:attention-summary}
+
+We began with a recurrent encoder--decoder that compresses our sentence into one fixed context vector. Bahdanau attention replaced that context with a new weighted combination of encoder states at every target step. The complete numerical example made the operation explicit: a query produced scores against keys; softmax converted scores to scalar weights; the weights multiplied value vectors; and the resulting context entered a decoder state update that ultimately produced vocabulary probabilities.
+
+Self-attention reused the same operation to transform \emph{every source representation}, allowing the pronoun \emph{it} to retrieve information directly from \emph{engine}. Positional encoding restored information about the order that an RNN normally acquires through recurrence. Multi-head attention added independent query--key comparisons and value projections, while stacked FFNs and residual blocks enabled deep, nonlinear processing of increasingly contextualized features. Finally, the encoder--decoder Transformer combined encoder self-attention, causal decoder self-attention, and decoder-to-encoder cross-attention in one architecture.
+
+The unifying formula is
+\begin{equation}
+    \boxed{\operatorname{Attention}(Q,K,V)=
+    \underbrace{\operatorname{softmax}\left(\frac{QK^{\mathsf T}}{\sqrt{d_k}}+M\right)}_{\text{\emph{which} representations contribute}}\;
+    \underbrace{V}_{\text{\emph{what} information is contributed}}.}
+    \label{eq:attention-final}
+\end{equation}
+This formula is not by itself a translation model. It becomes a powerful component when the model learns how to construct queries, keys, and values, where to apply attention, how to encode order, and how to compose attention outputs through multiple nonlinear layers. That is the fundamental reason Transformers exploit attention so effectively.
+
+\subsection*{Suggested Further Study}
+
+For an implementation-focused continuation, see \emph{Dive into Deep Learning}, Chapter 11, especially Secs.~11.1 (Queries, Keys, and Values), 11.3 (Attention Scoring Functions), 11.4 (Bahdanau Attention), 11.5 (Multi-Head Attention), 11.6 (Self-Attention and Positional Encoding), and 11.7 (The Transformer Architecture). Sections 10.6--10.7 provide the recurrent encoder--decoder baseline. The figures and small numerical calculations in this chapter are pedagogical constructions; they should not be mistaken for actual attention distributions from a trained translator.
