@@ -214,84 +214,173 @@
 
 % LIST OF SYMBOLS
 \chapter*{List of Symbols}
-\begin{longtable}{lll}
-    % --- Header for the first page ---
+
+\begin{longtable}{@{}p{0.20\textwidth}p{0.39\textwidth}p{0.31\textwidth}@{}}
     \textbf{Variable} & \textbf{Description} & \textbf{Dimensions / Type} \\ \hline
     \endfirsthead
 
-    % --- Header for subsequent pages ---
-    \multicolumn{3}{c}{{\bfseries \tablename\ \thetable{} -- continued}} \\
+    \multicolumn{3}{c}{\textbf{List of Symbols -- continued}} \\
     \hline
     \textbf{Variable} & \textbf{Description} & \textbf{Dimensions / Type} \\ \hline
     \endhead
 
-    % --- Footer for pages except the last ---
-    %\hline \multicolumn{3}{r}{{Continued on next page}} \\ \hline
-    %\endfoot
-
-    % --- Footer for the last page ---
     \hline \hline
     \endlastfoot
 
-    % --- Content ---
-    \\[-9px]
-    \multicolumn{3}{l}{\textit{\textbf{Scalars, Vectors, and Matrices}}} \\[2px]
-    $x$ & Scalar value & $\mathbb{R}$ \\[2px]
-    $\mathbf{x}$ & Input feature vector & $\mathbb{R}^d$ \\[2px]
-    $\mathbf{X}$ & Input matrix (Batch or Sequence) & $\mathbb{R}^{n \times d}$ \\[2px]
-    $\mathbf{W}, \mathbf{w}$ & Weight matrix or vector & $\mathbb{R}^{d_{out} \times d_{in}}$ or $\mathbb{R}^d$ \\[2px]
-    $b, \mathbf{b}$ & Bias term & $\mathbb{R}$ or $\mathbb{R}^{d_{out}}$ \\[2px]
-    $\mathbf{I}$ & Identity matrix & $\mathbb{R}^{d \times d}$ \\[2px]
-    $d$ & Dimensionality of input/hidden state & $\mathbb{N}$ \\[2px]
-    $n$ & Batch size or Sequence length & $\mathbb{N}$ \\[2px]
+    % --- General notation ---
+    \\[-6pt]
+    \multicolumn{3}{@{}l}{\textit{\textbf{Scalars, Vectors, and Matrices}}} \\[2pt]
+    $x$ & Scalar value & $\mathbb{R}$ \\[2pt]
+    $\mathbf{x}$ & Input feature vector & $\mathbb{R}^{d}$ \\[2pt]
+    $\mathbf{X}$ & Input batch or sequence matrix & $\mathbb{R}^{n \times d}$ \\[2pt]
+    $\mathbf{W},\mathbf{w}$ & Weight matrix or vector & $\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$ or $\mathbb{R}^{d}$ \\[2pt]
+    $b,\mathbf{b}$ & Scalar or vector bias & $\mathbb{R}$ or $\mathbb{R}^{d_{\mathrm{out}}}$ \\[2pt]
+    $\mathbf{I},I$ & Identity matrix & $\mathbb{R}^{d\times d}$ \\[2pt]
+    $d$ & Feature dimensionality & $\mathbb{N}$ \\[2pt]
+    $d_{\mathrm{in}},d_{\mathrm{out}}$ & Input and output feature dimensions & $\mathbb{N}$ \\[2pt]
+    $n$ & Batch size or sequence length & $\mathbb{N}$ \\[2pt]
+    $i,j$ & Sample or sequence position indices & $\mathbb{N}$ \\[2pt]
+    $\theta$ & Collection of trainable parameters & Parameter set \\[2pt]
 
-    \multicolumn{3}{l}{\textit{\textbf{Regression and Classification}}} \\[2px]
-    $y$ & True label (ground truth) & $\mathbb{R}$ or $\{0, \dots, q\}$ \\[2px]
-    $\hat{y}, \hat{\mathbf{y}}$ & Predicted value or probability vector & $\mathbb{R}$ or $[0, 1]^q$ \\[2px]
-    $\mathbf{o}$ & Logits (unnormalized outputs) & $\mathbb{R}^q$ \\[2px]
-    $q$ & Number of classes & $\mathbb{N}$ \\[2px]
-    $l^{(i)}$ & Loss for a single example $i$ & $\mathbb{R}$ \\[2px]
-    $L$ & Total objective/loss function & $\mathbb{R}$ \\[2px]
-    $\lambda$ & Regularization hyperparameter & $\mathbb{R}_{\geq 0}$ \\[2px]
-    $\eta$ & Learning rate & $\mathbb{R}_{> 0}$ \\[2px]
+    % --- Regression and classification ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Regression and Classification}}} \\[2pt]
+    $y$ & True value or class label & $\mathbb{R}$ or class index \\[2pt]
+    $\hat{y},\hat{\mathbf{y}}$ & Predicted value or probability vector & $\mathbb{R}$ or $[0,1]^q$ \\[2pt]
+    $\mathbf{o},\mathbf{z}$ & Logits (unnormalized outputs) & $\mathbb{R}^{q}$ \\[2pt]
+    $q$ & Number of classes & $\mathbb{N}$ \\[2pt]
+    $l^{(i)}$ & Loss for a single example $i$ & $\mathbb{R}$ \\[2pt]
+    $L$ & Total objective or loss function & $\mathbb{R}$ \\[2pt]
+    $\lambda$ & Regularization hyperparameter & $\mathbb{R}_{\geq 0}$ \\[2pt]
+    $\eta$ & Learning rate & $\mathbb{R}_{>0}$ \\[2pt]
 
-    \multicolumn{3}{l}{\textit{\textbf{Functions and Operations}}} \\[2px]
-    $\sigma(\cdot)$ & Activation function (e.g., Sigmoid) & $\mathbb{R} \to \mathbb{R}$ \\[2px]
-    $\text{ReLU}(\cdot)$ & Rectified Linear Unit & $\mathbb{R} \to \mathbb{R}_{\geq 0}$ \\[2px]
-    $\text{softmax}(\cdot)$ & Softmax function & $\mathbb{R}^q \to [0, 1]^q$ \\[2px]
-    $\tanh(\cdot)$ & Hyperbolic tangent & $\mathbb{R} \to [-1, 1]$ \\[2px]
-    $\odot$ & Hadamard (element-wise) product & - \\[2px]
-    $[\cdot, \cdot]$ & Concatenation & - \\[2px]
-    $\|\mathbf{x}\|$ & $L_2$ norm (Euclidean length) & $\mathbb{R}_{\geq 0}$ \\[2px]
-    $\exp(\cdot)$ & Exponential function & $\mathbb{R} \to \mathbb{R}_{> 0}$ \\[2px]
+    % --- Functions ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Functions and Operations}}} \\[2pt]
+    $\sigma(\cdot)$ & Activation function (e.g., sigmoid) & $\mathbb{R}\to\mathbb{R}$ \\[2pt]
+    $\operatorname{ReLU}(\cdot)$ & Rectified linear unit & $\mathbb{R}\to\mathbb{R}_{\geq0}$ \\[2pt]
+    $\operatorname{softmax}(\cdot)$ & Normalization into probabilities & $\mathbb{R}^{q}\to[0,1]^q$ \\[2pt]
+    $\tanh(\cdot)$ & Hyperbolic tangent & $\mathbb{R}\to(-1,1)$ \\[2pt]
+    $\odot$ & Hadamard (element-wise) product & Element-wise operation \\[2pt]
+    $[\cdot,\cdot], [\cdot;\cdot]$ & Concatenation & Vector or tensor operation \\[2pt]
+    $\|\mathbf{x}\|$ & Euclidean ($L_2$) norm & $\mathbb{R}_{\geq0}$ \\[2pt]
+    $\exp(\cdot)$ & Exponential function & $\mathbb{R}\to\mathbb{R}_{>0}$ \\[2pt]
+    $(\cdot)^{\mathsf T}$ & Matrix or vector transpose & Transposition \\[2pt]
+    $\nabla$ & Gradient operator & Vector differential operator \\[2pt]
 
-    \multicolumn{3}{l}{\textit{\textbf{Convolutional Neural Networks (CNNs)}}} \\[2px]
-    $\mathbf{K}$ & Kernel (Filter) tensor & $\mathbb{R}^{k_h \times k_w \times C_{in}}$ \\[2px]
-    $k_h, k_w$ & Kernel height and width & $\mathbb{N}$ \\[2px]
-    $p_h, p_w$ & Padding height and width & $\mathbb{N}$ \\[2px]
-    $s$ & Stride & $\mathbb{N}$ \\[2px]
-    $C_{in}, C_{out}$ & Number of channels & $\mathbb{N}$ \\[2px]
-    $\gamma, \beta$ & Batch Norm scale and shift & $\mathbb{R}^{C}$ \\[2px]
+    % --- CNNs ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Convolutional Neural Networks (CNNs)}}} \\[2pt]
+    $\mathbf{K}$ & Convolution kernel for one output channel & $\mathbb{R}^{k_h\times k_w\times C_{\mathrm{in}}}$ \\[2pt]
+    $k_h,k_w$ & Kernel height and width & $\mathbb{N}$ \\[2pt]
+    $p_h,p_w$ & Padding height and width & $\mathbb{N}_0$ \\[2pt]
+    $s$ & Stride & $\mathbb{N}$ \\[2pt]
+    $C_{\mathrm{in}},C_{\mathrm{out}}$ & Input and output channel counts & $\mathbb{N}$ \\[2pt]
+    $\gamma,\beta$ & Batch normalization scale and shift & $\mathbb{R}^{C}$ \\[2pt]
 
-    \multicolumn{3}{l}{\textit{\textbf{Recurrent Neural Networks (RNNs)}}} \\[2px]
-    $t$ & Time step index & $\mathbb{N}$ \\[2px]
-    $\mathbf{x}_t$ & Input at time $t$ & $\mathbb{R}^{d_{in}}$ \\[2px]
-    $\mathbf{H}_t$ & Hidden state at time $t$ & $\mathbb{R}^h$ \\[2px]
-    $\mathbf{W}_{xh}$ & Input-to-Hidden weights & $\mathbb{R}^{h \times d_{in}}$ \\[2px]
-    $\mathbf{W}_{hh}$ & Hidden-to-Hidden weights & $\mathbb{R}^{h \times h}$ \\[2px]
-    $\mathbf{C}_t$ & LSTM Memory cell content & $\mathbb{R}^h$ \\[2px]
-    $\tilde{\mathbf{C}}_t$ & Candidate memory content & $\mathbb{R}^h$ \\[2px]
-    $\mathbf{I}_t, \mathbf{F}_t, \mathbf{O}_t$ & LSTM Gates (Input, Forget, Output) & $[0, 1]^h$ \\[2px]
-    $\mathbf{R}_t, \mathbf{Z}_t$ & GRU Gates (Reset, Update) & $[0, 1]^h$ \\[2px]
-    $\mathbf{c}$ & Context variable & $\mathbb{R}^h$ \\[2px]
+    % --- RNNs ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Recurrent Neural Networks (RNNs)}}} \\[2pt]
+    $t$ & Recurrent time or target step index & $\mathbb{N}$ \\[2pt]
+    $h$ & Recurrent hidden-state dimension & $\mathbb{N}$ \\[2pt]
+    $\mathbf{x}_t$ & Input vector at time $t$ & $\mathbb{R}^{d_{\mathrm{in}}}$ \\[2pt]
+    $\mathbf{H}_t$ & Recurrent hidden state at time $t$ & $\mathbb{R}^{h}$ \\[2pt]
+    $\mathbf{W}_{xh}$ & Input-to-hidden weights & $\mathbb{R}^{h\times d_{\mathrm{in}}}$ \\[2pt]
+    $\mathbf{W}_{hh}$ & Hidden-to-hidden weights & $\mathbb{R}^{h\times h}$ \\[2pt]
+    $\mathbf{C}_t$ & LSTM memory cell state & $\mathbb{R}^{h}$ \\[2pt]
+    $\tilde{\mathbf{C}}_t$ & Candidate memory cell state & $\mathbb{R}^{h}$ \\[2pt]
+    $\mathbf{I}_t,\mathbf{F}_t,\mathbf{O}_t$ & LSTM input, forget, and output gates & $[0,1]^h$ \\[2pt]
+    $\mathbf{R}_t,\mathbf{Z}_t$ & GRU reset and update gates & $[0,1]^h$ \\[2pt]
 
-    \multicolumn{3}{l}{\textit{\textbf{Attention Mechanisms}}} \\[2px]
-    $\mathbf{q}$ & Query vector & $\mathbb{R}^{d_k}$ \\[2px]
-    $\mathbf{k}$ & Key vector & $\mathbb{R}^{d_k}$ \\[2px]
-    $\mathbf{v}$ & Value vector & $\mathbb{R}^{d_v}$ \\[2px]
-    $\alpha$ & Attention weight & $[0, 1]$ \\[2px]
-    $a(\cdot)$ & Attention score (unnormalized) & $\mathbb{R}$ \\[2px]
-    $\mathbf{p}_i$ & Positional encoding at pos $i$ & $\mathbb{R}^d$ \\[2px]
+    % --- Seq2Seq ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Recurrent Encoder--Decoder and Seq2Seq}}} \\[2pt]
+    $X,Y$ & Source and target token sequences & Token sequences \\[2pt]
+    $T,U$ & Source and target sequence lengths & $\mathbb{N}$ \\[2pt]
+    $x_i,y_t$ & Source token and target token & Vocabulary elements \\[2pt]
+    $y_{<t}$ & Target tokens preceding step $t$ & Token sequence \\[2pt]
+    $h_{\mathrm{enc}},h_{\mathrm{dec}}$ & Encoder and decoder hidden widths & $\mathbb{N}$ \\[2pt]
+    $\mathbf{h}_i$ & Encoder hidden state at source position $i$ & $\mathbb{R}^{h_{\mathrm{enc}}}$ \\[2pt]
+    $\mathbf{s}_t$ & Decoder hidden state at target step $t$ & $\mathbb{R}^{h_{\mathrm{dec}}}$ \\[2pt]
+    $H$ & Matrix of all encoder hidden states & $\mathbb{R}^{T\times h_{\mathrm{enc}}}$ \\[2pt]
+    $\mathbf{c}$ & Fixed encoder--decoder context vector & $\mathbb{R}^{h_{\mathrm{enc}}}$ \\[2pt]
+    $\mathbf{c}_t$ & Attention-dependent context at step $t$ & $\mathbb{R}^{d_v}$ \\[2pt]
+    $E_{\mathrm{src}},E_{\mathrm{tgt}}$ & Source and target embedding functions & Token-to-vector maps \\[2pt]
+    $f_{\mathrm{enc}},f_{\mathrm{dec}}$ & Encoder and decoder recurrent updates & Recurrent functions \\[2pt]
+    $p(y_t\mid y_{<t},X)$ & Conditional next-token probability & $[0,1]$ \\[2pt]
+    $\mathcal{V}_{\mathrm{tgt}}$ & Target vocabulary & Token set \\[2pt]
+    $\langle\mathrm{bos}\rangle$ & Beginning-of-sequence token & Special token \\[2pt]
+    $\langle\mathrm{eos}\rangle$ & End-of-sequence token & Special token \\[2pt]
+    $W_o,\mathbf{b}_o$ & Recurrent decoder vocabulary projection and bias & $\mathbb{R}^{|\mathcal{V}_{\mathrm{tgt}}|\times h_{\mathrm{dec}}}$, $\mathbb{R}^{|\mathcal{V}_{\mathrm{tgt}}|}$ \\[2pt]
+
+    % --- Attention ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Attention Mechanisms}}} \\[2pt]
+    $\mathbf{q},\mathbf{q}_t$ & Query vector (at step $t$) & $\mathbb{R}^{d_k}$ \\[2pt]
+    $\mathbf{k},\mathbf{k}_i$ & Key vector (at position $i$) & $\mathbb{R}^{d_k}$ \\[2pt]
+    $\mathbf{v},\mathbf{v}_i$ & Value vector (at position $i$) & $\mathbb{R}^{d_v}$ \\[2pt]
+    $d_k,d_v$ & Query/key and value dimensions & $\mathbb{N}$ \\[2pt]
+    $m,n$ & Numbers of queries and key--value pairs & $\mathbb{N}$ \\[2pt]
+    $a(\cdot,\cdot)$ & Query--key compatibility function & $\mathbb{R}^{d_k}\times\mathbb{R}^{d_k}\to\mathbb{R}$ \\[2pt]
+    $e_{t,i}$ & Unnormalized attention score & $\mathbb{R}$ \\[2pt]
+    $\alpha_{t,i}$ & Normalized attention weight & $[0,1]$ \\[2pt]
+    $\bm{\alpha}_t$ & Attention weight vector for target step $t$ & $[0,1]^T$ \\[2pt]
+    $Q$ & Matrix of projected queries & $\mathbb{R}^{m\times d_k}$ \\[2pt]
+    $K$ & Matrix of projected keys & $\mathbb{R}^{n\times d_k}$ \\[2pt]
+    $V$ & Matrix of projected values & $\mathbb{R}^{n\times d_v}$ \\[2pt]
+    $S$ & Unnormalized attention score matrix & $\mathbb{R}^{m\times n}$ \\[2pt]
+    $A$ & Row-normalized attention weight matrix & $[0,1]^{m\times n}$ \\[2pt]
+    $M$ & Additive attention mask & $\{0,-\infty\}^{m\times n}$ \\[2pt]
+    $m_{ij}$ & Binary attention validity indicator & $\{0,1\}$ \\[2pt]
+    $\operatorname{Attention}(Q,K,V)$ & Weighted aggregation of values & $\mathbb{R}^{m\times d_v}$ \\[2pt]
+    $W_q,W_k$ & Bahdanau query and key projections into a shared scoring space & Learned matrices \\[2pt]
+    $\mathbf{w}_a,\mathbf{b}_a$ & Bahdanau scoring vector and hidden bias & Learned vectors \\[2pt]
+    $\kappa(\cdot,\cdot)$ & Kernel similarity in attention pooling & Nonnegative kernel function \\[2pt]
+    $\mathcal{D}$ & Available key--value pairs & Set of vector pairs \\[2pt]
+
+    % --- Positional encoding ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Positional Encoding}}} \\[2pt]
+    $\mathbf{p}_i$ & Positional encoding at position $i$ & $\mathbb{R}^{d_{\mathrm{model}}}$ \\[2pt]
+    $P_{\mathrm{pos}}$ & Matrix of positional encodings & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $P_{\mathrm{src}}$ & Source positional encoding matrix & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $P$ & Permutation matrix & $\{0,1\}^{T\times T}$ \\[2pt]
+    $r$ & Sinusoidal frequency-pair index & $\mathbb{N}_0$ \\[2pt]
+    $\omega_r$ & Angular frequency of sinusoidal pair $r$ & $\mathbb{R}_{>0}$ \\[2pt]
+    $\delta$ & Relative position offset & $\mathbb{Z}$ \\[2pt]
+    $\mathbf{p}^{(r)}_i$ & Sine--cosine positional pair & $\mathbb{R}^{2}$ \\[2pt]
+    $R_r(\delta)$ & Relative positional shift transform & $\mathbb{R}^{2\times2}$ \\[2pt]
+
+    % --- Transformer ---
+    \multicolumn{3}{@{}l}{\textit{\textbf{Multi-Head Attention and the Transformer}}} \\[2pt]
+    $d_{\mathrm{model}}$ & Transformer representation width & $\mathbb{N}$ \\[2pt]
+    $d_{\mathrm{ff}}$ & Hidden width of the feed-forward network & $\mathbb{N}$ \\[2pt]
+    $n_h$ & Number of attention heads (also $H$ in MHA notation) & $\mathbb{N}$ \\[2pt]
+    $r$ & Attention head index & $\{1,\ldots,n_h\}$ \\[2pt]
+    $\ell$ & Transformer layer index & $\mathbb{N}_0$ \\[2pt]
+    $L_e,L_d$ & Numbers of encoder and decoder blocks & $\mathbb{N}$ \\[2pt]
+    $W_Q$ & Query projection (Transformer row convention) & $\mathbb{R}^{d_{\mathrm{model}}\times d_k}$ \\[2pt]
+    $W_K$ & Key projection (Transformer row convention) & $\mathbb{R}^{d_{\mathrm{model}}\times d_k}$ \\[2pt]
+    $W_V$ & Value projection (Transformer row convention) & $\mathbb{R}^{d_{\mathrm{model}}\times d_v}$ \\[2pt]
+    $W_Q^{(r)},W_K^{(r)}$ & Query and key projections for head $r$ & $\mathbb{R}^{d_{\mathrm{model}}\times d_k}$ \\[2pt]
+    $W_V^{(r)}$ & Value projection for head $r$ & $\mathbb{R}^{d_{\mathrm{model}}\times d_v}$ \\[2pt]
+    $Q_r,K_r,V_r$ & Projected query, key, and value matrices of head $r$ & $\mathbb{R}^{m\times d_k}$, $\mathbb{R}^{n\times d_k}$, $\mathbb{R}^{n\times d_v}$ \\[2pt]
+    $S_r,A_r$ & Score and attention weight matrices of head $r$ & $m\times n$ \\[2pt]
+    $O_r,\operatorname{head}_r$ & Weighted output of attention head $r$ & $\mathbb{R}^{m\times d_v}$ \\[2pt]
+    $W_O$ & Multi-head output projection & $\mathbb{R}^{n_hd_v\times d_{\mathrm{model}}}$ \\[2pt]
+    $O$ & Projected multi-head attention output & $\mathbb{R}^{m\times d_{\mathrm{model}}}$ \\[2pt]
+    $X_{\mathrm{emb}}$ & Source token embedding matrix & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $H^{(\ell)}$ & Encoder representation at layer $\ell$ & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $U^{(\ell)}$ & Intermediate encoder representation after attention and normalization & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $H_{\mathrm{enc}}$ & Final encoder output (encoder memory) & $\mathbb{R}^{T\times d_{\mathrm{model}}}$ \\[2pt]
+    $D^{(0)}$ & Embedded, position-encoded decoder input & $\mathbb{R}^{U\times d_{\mathrm{model}}}$ \\[2pt]
+    $D$ & Decoder representation matrix & $\mathbb{R}^{U\times d_{\mathrm{model}}}$ \\[2pt]
+    $A_{\mathrm{dec}}$ & Causally masked decoder self-attention weights & $[0,1]^{U\times U}$ \\[2pt]
+    $Q_{\mathrm{cross},r}$ & Cross-attention queries for head $r$ & $\mathbb{R}^{U\times d_k}$ \\[2pt]
+    $K_{\mathrm{cross},r}$ & Cross-attention keys for head $r$ & $\mathbb{R}^{T\times d_k}$ \\[2pt]
+    $V_{\mathrm{cross},r}$ & Cross-attention values for head $r$ & $\mathbb{R}^{T\times d_v}$ \\[2pt]
+    $W_1,W_2$ & FFN expansion and contraction matrices & $\mathbb{R}^{d_{\mathrm{ff}}\times d_{\mathrm{model}}}$, $\mathbb{R}^{d_{\mathrm{model}}\times d_{\mathrm{ff}}}$ \\[2pt]
+    $\mathbf{b}_1,\mathbf{b}_2$ & FFN bias vectors & $\mathbb{R}^{d_{\mathrm{ff}}}$, $\mathbb{R}^{d_{\mathrm{model}}}$ \\[2pt]
+    $\operatorname{MHA}(\cdot)$ & Multi-head attention & Attention operation \\[2pt]
+    $\operatorname{FFN}(\cdot)$ & Position-wise feed-forward network & $\mathbb{R}^{d_{\mathrm{model}}}\to\mathbb{R}^{d_{\mathrm{model}}}$ \\[2pt]
+    $\operatorname{LN}(\cdot)$ & Layer normalization & Shape-preserving operation \\[2pt]
+    $\mathbf{d}_t$ & Final decoder feature vector at step $t$ & $\mathbb{R}^{d_{\mathrm{model}}}$ \\[2pt]
+    $\mathbf{z}_t$ & Vocabulary logits at target step $t$ & $\mathbb{R}^{|\mathcal{V}_{\mathrm{tgt}}|}$ \\[2pt]
+    $W_{\mathrm{vocab}}$ & Vocabulary projection matrix & $\mathbb{R}^{|\mathcal{V}_{\mathrm{tgt}}|\times d_{\mathrm{model}}}$ \\[2pt]
+    $\mathbf{b}_{\mathrm{vocab}}$ & Vocabulary projection bias & $\mathbb{R}^{|\mathcal{V}_{\mathrm{tgt}}|}$ \\[2pt]
 \end{longtable}
 
 % ACKNOWLEDGEMENTS
